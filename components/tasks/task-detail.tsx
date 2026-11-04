@@ -313,9 +313,13 @@ export function Detalhe({
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      {/* No celular a tela inteira rola como uma página (detalhes, depois a
+          atividade); no computador cada coluna rola por conta própria. Com
+          as duas dividindo a altura no celular, muitos comentários
+          espremiam os detalhes e escondiam descrição e anexos. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         {/* Coluna principal */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="shrink-0 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto">
           <div className="mx-auto max-w-3xl space-y-7 px-4 py-5 sm:px-8">
             <TituloEditavel titulo={tarefa.titulo} concluida={concluida} onSalvar={(t) => salvarComHistorico({ titulo: t })} />
 
@@ -1204,6 +1208,9 @@ function Atividade({
   }, [detalhe.atividades, detalhe.comentarios])
 
   React.useEffect(() => {
+    // Só no computador, onde a atividade tem rolagem própria. No celular
+    // isso pularia a página inteira para o fim, longe dos detalhes.
+    if (!window.matchMedia('(min-width: 1024px)').matches) return
     fimRef.current?.scrollIntoView({ block: 'end' })
   }, [linha.length])
 
@@ -1221,12 +1228,12 @@ function Atividade({
   }
 
   return (
-    <aside className="flex min-h-0 flex-col border-t border-border bg-card/40 lg:w-[380px] lg:shrink-0 lg:border-t-0 lg:border-l">
+    <aside className="flex flex-col border-t lg:min-h-0 border-border bg-card/40 lg:w-[380px] lg:shrink-0 lg:border-t-0 lg:border-l">
       <div className="flex h-10 shrink-0 items-center border-b border-border px-4">
         <h3 className="text-sm font-semibold">Atividade</h3>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div className="px-4 py-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         <ol className="space-y-3">
           {linha.map((item) =>
             item.tipo === 'atividade' ? (
