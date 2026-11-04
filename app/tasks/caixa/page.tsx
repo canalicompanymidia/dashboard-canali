@@ -1,4 +1,5 @@
 import { CaixaView } from '@/components/tasks/caixa'
+import { FaixaAtivarAvisos } from '@/components/tasks/push'
 import { Topbar } from '@/components/tasks/topbar'
 import { requireColaborador } from '@/lib/auth'
 import { getCaixa, getMinhasTarefas } from '@/lib/tasks/data'
@@ -17,6 +18,7 @@ export default async function CaixaPage() {
     <>
       <Topbar crumbs={[{ label: 'Caixa de entrada' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <FaixaAtivarAvisos className="mx-auto max-w-4xl px-4 pt-4 sm:px-6" />
         <CaixaView avisos={avisos} tarefas={tarefas} urgentes={urgentes} agora={new Date().toISOString()} />
       </div>
     </>

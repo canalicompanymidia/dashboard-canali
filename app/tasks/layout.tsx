@@ -4,6 +4,7 @@ import { Database } from 'lucide-react'
 
 import { AtualizarAoVoltar } from '@/components/tasks/atualizar-ao-voltar'
 import { PresencaProvider } from '@/components/tasks/presenca'
+import { SincronizarPush } from '@/components/tasks/push'
 import { TasksProvider } from '@/components/tasks/provider'
 import { TasksSidebar } from '@/components/tasks/sidebar'
 import { TaskOverlay } from '@/components/tasks/task-overlay'
@@ -51,6 +52,7 @@ export default async function TasksLayout({ children }: { children: React.ReactN
           <TaskOverlay />
         </Suspense>
         <AtualizarAoVoltar />
+        <SincronizarPush />
       </PresencaProvider>
     </TasksProvider>
   )

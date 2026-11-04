@@ -28,6 +28,8 @@ const PUBLICAS = [
   // Agenda assinável: programas de calendário não fazem login; o que
   // autentica é o token secreto que faz parte do endereço.
   '/api/tasks/agenda',
+  // E-mail de mensagem não lida: chamado pelo Vercel Cron, com CRON_SECRET.
+  '/api/tasks/lembretes',
 ]
 
 function ehPublica(pathname: string): boolean {

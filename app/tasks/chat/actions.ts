@@ -1,10 +1,12 @@
 'use server'
 
+import { after } from 'next/server'
 import { z } from 'zod'
 
 import { getColaborador, type Colaborador } from '@/lib/auth'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 import { contarChat, ehMembro, getConversas, getMensagens, getReacoes } from '@/lib/tasks/chat'
+import { avisarMensagemIndividual } from '@/lib/tasks/avisos-externos'
 import { getPessoas } from '@/lib/tasks/data'
 import { primeiraMensagem, uuid } from '@/lib/tasks/schemas'
 import { EMOJIS_REACAO, type ConversaResumo, type MensagemChat, type ReacaoChat, type Resultado } from '@/lib/tasks/types'
@@ -163,6 +165,21 @@ export async function enviarMensagem(input: unknown): Promise<Resultado<Mensagem
     ctx.supabase.from('tarefas_chat_conversas').update({ ultima_em: em }).eq('id', conversaId),
     ctx.supabase.from('tarefas_chat_membros').update({ lida_ate: em }).match({ conversa_id: conversaId, email: ctx.colab.email }),
   ])
+
+  // Conversa individual: push na hora para a outra pessoa (o e-mail só
+  // sai se a mensagem ficar 10 min sem ser lida).
+  const autor = ctx.colab.email
+  after(async () => {
+    try {
+      const { data: conversa } = await ctx.supabase.from('tarefas_chat_conversas').select('tipo').eq('id', conversaId).maybeSingle()
+      if (conversa?.tipo !== 'dm') return
+      const { data: membros } = await ctx.supabase.from('tarefas_chat_membros').select('email').eq('conversa_id', conversaId)
+      const outro = (membros ?? []).map((m) => m.email as string).find((e) => e !== autor)
+      if (outro) await avisarMensagemIndividual({ conversaId, para: outro, autor, texto })
+    } catch (e) {
+      console.error('[chat] push de mensagem falhou:', e)
+    }
+  })
   return sucesso(data as MensagemChat)
 }
 
@@ -301,5 +318,39 @@ export async function silenciarGrupo(input: unknown): Promise<Resultado> {
     .update({ silenciado })
     .match({ conversa_id: conversaId, email: ctx.colab.email })
   if (error) return falha(`Erro ao silenciar: ${error.message}`)
+  return sucesso(null)
+}
+
+const assinaturaSchema = z.object({
+  endpoint: z.string().url().max(1000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+})
+
+/** Guarda a inscrição de push deste aparelho para a pessoa logada. */
+export async function salvarAssinaturaPush(input: unknown): Promise<Resultado> {
+  const ctx = await autenticar()
+  if ('erro' in ctx) return falha(ctx.erro)
+  const parsed = assinaturaSchema.safeParse(input)
+  if (!parsed.success) return falha('Inscrição de notificação inválida.')
+  // Só serviços de push conhecidos: o servidor faz POST para esse endereço.
+  const host = new URL(parsed.data.endpoint).hostname
+  const permitido = [/\.googleapis\.com$/, /\.push\.apple\.com$/, /\.mozilla\.com$/, /\.mozaws\.net$/, /\.notify\.windows\.com$/].some((r) => r.test(host))
+  if (!permitido || !parsed.data.endpoint.startsWith('https://')) return falha('Serviço de notificação não reconhecido.')
+
+  const { error } = await ctx.supabase.from('tarefas_push_assinaturas').upsert(
+    { endpoint: parsed.data.endpoint, email: ctx.colab.email, p256dh: parsed.data.keys.p256dh, auth: parsed.data.keys.auth },
+    { onConflict: 'endpoint' },
+  )
+  if (error) return falha(`Erro ao ativar notificações: ${error.message}`)
+  return sucesso(null)
+}
+
+/** Esquece a inscrição deste aparelho (a pessoa desligou os avisos). */
+export async function removerAssinaturaPush(endpoint: unknown): Promise<Resultado> {
+  const ctx = await autenticar()
+  if ('erro' in ctx) return falha(ctx.erro)
+  const parsed = z.string().url().max(1000).safeParse(endpoint)
+  if (!parsed.success) return falha('Inscrição inválida.')
+  await ctx.supabase.from('tarefas_push_assinaturas').delete().match({ endpoint: parsed.data, email: ctx.colab.email })
   return sucesso(null)
 }

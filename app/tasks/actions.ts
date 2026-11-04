@@ -22,6 +22,7 @@ import {
 import { srcDaImagem } from '@/lib/tasks/descricao'
 import { enderecoGoogleValido, extrairEventos, type EventoAgenda } from '@/lib/tasks/ics'
 import { acompanhantes, avisar } from '@/lib/tasks/caixa'
+import { avisarMencao, pushTarefaAtribuida } from '@/lib/tasks/avisos-externos'
 import { avisarResponsaveis } from '@/lib/tasks/notificar'
 import { sanitizarDescricao } from '@/lib/tasks/sanitizar'
 import { diferencaDias, hojeISO, somarDias } from '@/lib/tasks/datas'
@@ -816,9 +817,12 @@ export async function criarTarefa(input: unknown): Promise<Resultado<Tarefa>> {
 function agendarAviso(tarefa: Tarefa, novos: string[], autor: string, criada: boolean, origem: string) {
   after(async () => {
     try {
-      await avisarResponsaveis({ tarefa, novos, autor, origem, criada })
+      await Promise.all([
+        avisarResponsaveis({ tarefa, novos, autor, origem, criada }),
+        pushTarefaAtribuida({ tarefa, novos, autor, criada }),
+      ])
     } catch (e) {
-      console.error('[tasks] aviso por e-mail falhou:', e)
+      console.error('[tasks] aviso de atribuição falhou:', e)
     }
   })
 }
@@ -1262,6 +1266,19 @@ export async function comentar(input: unknown): Promise<Resultado<Comentario>> {
     autor: ctx.colab.email,
     detalhe: { trecho },
   })
+
+  // Fora do Hub: push e e-mail para quem foi marcado, depois da resposta.
+  if (mencionados.length > 0) {
+    const origem = await origemDaRequisicao()
+    const texto = parsed.data.texto
+    after(async () => {
+      try {
+        await avisarMencao({ tarefa, mencionados, autor: ctx.colab.email, texto, origem })
+      } catch (e) {
+        console.error('[tasks] aviso de menção falhou:', e)
+      }
+    })
+  }
 
   return sucesso(data as Comentario)
 }

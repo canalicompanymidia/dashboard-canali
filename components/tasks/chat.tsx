@@ -20,9 +20,9 @@ import {
   EVENTO_ABRIR_CONVERSA,
   jaVistas,
   notificarMensagem,
-  usePermissaoNotificacao,
 } from '@/components/tasks/chat-notificacao'
 import { tocarSomChat, useSomChat } from '@/components/tasks/chat-som'
+import { FaixaAtivarAvisos } from '@/components/tasks/push'
 import { Avatar } from '@/components/tasks/pecas'
 import { useSinalChat } from '@/components/tasks/presenca'
 import { useTasks } from '@/components/tasks/provider'
@@ -96,7 +96,6 @@ export function ChatView({
   const [aberta, setAberta] = React.useState<string | null>(abertaInicial)
   const [nova, setNova] = React.useState(false)
   const [som, alternarSom] = useSomChat()
-  const [permissao, pedirPermissao] = usePermissaoNotificacao()
   // As mensagens que vieram do servidor valem só para a primeira abertura.
   const iniciais = React.useRef(mensagensIniciais)
 
@@ -166,14 +165,7 @@ export function ChatView({
             </Button>
           </div>
         </div>
-        {permissao === 'default' && som ? (
-          <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs">
-            <span className="min-w-0 flex-1 text-muted-foreground">Receba aviso de mensagem com o Hub em segundo plano.</span>
-            <Button size="sm" variant="outline" onClick={() => void pedirPermissao()}>
-              Ativar
-            </Button>
-          </div>
-        ) : null}
+        <FaixaAtivarAvisos className="border-b border-border p-2" />
         <ListaConversas conversas={conversas} aberta={aberta} eu={colab.email} onAbrir={abrir} onNova={() => setNova(true)} />
       </aside>
 

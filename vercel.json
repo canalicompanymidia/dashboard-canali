@@ -4,6 +4,10 @@
     {
       "path": "/api/integrations/meta-ads/sync",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/tasks/lembretes",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

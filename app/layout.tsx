@@ -30,7 +30,9 @@ export const metadata: Metadata = {
   description:
     'Centro de comando do marketing da Canali Company: metas anuais, métricas em tempo real, ações ativas, documentos e cofre de senhas.',
   robots: { index: false, follow: false },
-  icons: { icon: '/favicon.svg' },
+  icons: { icon: '/favicon.svg', apple: '/apple-icon.png' },
+  // Instalado na tela de início do iPhone, abre como app (sem a barra do Safari).
+  appleWebApp: { capable: true, title: 'Hub Canali', statusBarStyle: 'black-translucent' },
 }
 
 export const viewport: Viewport = {
