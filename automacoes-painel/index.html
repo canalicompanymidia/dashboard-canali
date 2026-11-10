@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Automações · Canali Co.</title>
+<link rel="icon" href="/img/favicon.png">
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="/img/logo-horizontal-branco.png" alt="Canali Co." width="96" height="22"><span class="modulo">Automações</span></div>
+  <div class="topright">
+    <span id="who"></span>
+    <button id="btn-tema" class="btn" type="button" aria-label="Alternar tema claro e escuro">Tema claro</button>
+    <button id="btn-senha" class="btn ghost" hidden>Trocar senha</button>
+    <button id="btn-sair" class="btn ghost" hidden>Sair</button>
+  </div>
+</header>
+
+<main id="app">
+  <!-- Login -->
+  <div class="acesso" id="acesso-logo"><img class="logo logo-escuro" src="/img/logo-vertical-branco.png" alt="Canali Co." width="91" height="120"><img class="logo logo-claro" src="/img/logo-vertical-preto.png" alt="Canali Co." width="91" height="120"></div>
+  <section id="v-login" class="card narrow" hidden>
+    <p class="rotulo">Automações do Instagram</p>
+    <h1>Entrar</h1>
+    <p class="muted">Use o mesmo e-mail e a mesma senha do Hub.</p>
+    <form id="f-login" autocomplete="on" novalidate>
+      <label>E-mail<input id="l-email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>Senha<input id="l-senha" type="password" autocomplete="current-password" required maxlength="200"></label>
+      <button class="btn primary" type="submit">Entrar</button>
+    </form>
+    <p id="login-msg" class="msg" role="alert"></p>
+  </section>
+
+  <!-- MFA -->
+  <section id="v-mfa" class="card narrow" hidden>
+    <p class="rotulo">Segurança</p>
+    <h1>Verificação em duas etapas</h1>
+    <div id="mfa-enroll" hidden>
+      <p>Primeiro acesso: abra o <b>Google Authenticator</b> (ou similar), toque em <b>+</b> e escaneie o QR code.</p>
+      <div class="qrbox"><img id="mfa-qr" alt="QR code do autenticador" width="200" height="200"></div>
+      <p class="muted small">Não consegue escanear? Digite esta chave no app: <code id="mfa-secret"></code></p>
+    </div>
+    <p id="mfa-hint">Digite o código de 6 dígitos que aparece no app autenticador.</p>
+    <form id="f-mfa" novalidate>
+      <label>Código<input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button class="btn primary" type="submit">Confirmar</button>
+    </form>
+    <p id="mfa-msg" class="msg" role="alert"></p>
+  </section>
+
+  <!-- Trocar senha -->
+  <section id="v-senha" class="card narrow" hidden>
+    <p class="rotulo">Sua conta</p>
+    <h1>Trocar senha</h1>
+    <p class="muted small">A senha é a mesma do Hub. Como sua conta tem verificação em duas etapas, a troca de senha é feita por aqui.</p>
+    <form id="f-senha" novalidate>
+      <label>Nova senha<input id="s-nova" type="password" autocomplete="new-password" maxlength="200" required></label>
+      <label>Repita a nova senha<input id="s-rep" type="password" autocomplete="new-password" maxlength="200" required></label>
+      <div class="row gap"><button class="btn primary" type="submit">Salvar</button><button id="s-cancelar" class="btn ghost" type="button">Voltar</button></div>
+    </form>
+    <p id="senha-msg" class="msg" role="alert"></p>
+  </section>
+
+  <!-- App -->
+  <section id="v-main" hidden>
+    <header class="saudacao">
+      <p class="rotulo">Automações do Instagram</p>
+      <h1 id="ola">Olá!</h1>
+      <p id="ola-apoio" class="apoio"></p>
+    </header>
+    <div id="status" class="status"></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="regras" role="tab">Automações</button>
+      <button class="tab" data-tab="leads" role="tab">Leads</button>
+      <button class="tab" data-tab="registro" role="tab">Registro</button>
+    </nav>
+
+    <div id="t-regras" class="tabpane">
+      <div class="row between">
+        <h2>Automações</h2>
+        <button id="btn-nova" class="btn primary small">+ Nova automação</button>
+      </div>
+      <div id="lista-regras" class="grid"></div>
+    </div>
+
+    <div id="t-leads" class="tabpane" hidden>
+      <div class="row between wrap">
+        <h2>Leads</h2>
+        <div class="row gap">
+          <select id="leads-filtro" aria-label="Filtrar por automação"></select>
+          <button id="btn-export" class="btn small">Baixar planilha (CSV)</button>
+        </div>
+      </div>
+      <div class="tablewrap"><table id="tb-leads"><thead><tr>
+        <th>Data</th><th>Nome</th><th>@</th><th>WhatsApp</th><th>Automação</th><th>Etapa</th><th>Etiquetas</th><th>Comentário</th>
+      </tr></thead><tbody></tbody></table></div>
+      <div class="row between"><button id="leads-prev" class="btn small">‹ Anteriores</button><span id="leads-info" class="muted"></span><button id="leads-next" class="btn small">Próximos ›</button></div>
+    </div>
+
+    <div id="t-registro" class="tabpane" hidden>
+      <h2>Registro de alterações</h2>
+      <div class="tablewrap"><table id="tb-audit"><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Automação</th><th>Detalhe</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- Editor -->
+  <section id="v-editor" hidden>
+    <div class="row between wrap">
+      <div><p class="rotulo">Editor</p><h2 id="ed-titulo">Automação</h2></div>
+      <div class="row gap">
+        <button id="ed-cancelar" class="btn ghost">Cancelar</button>
+        <button id="ed-salvar" class="btn primary">Salvar</button>
+      </div>
+    </div>
+    <p id="ed-msg" class="msg" role="alert"></p>
+    <div id="ed-erros" class="erros" hidden></div>
+
+    <div class="card">
+      <label>Nome da automação<input id="ed-nome" maxlength="80"></label>
+      <label>Palavras-chave <span class="muted small">(separe por vírgula; não diferencia maiúsculas nem acentos)</span><input id="ed-keywords" maxlength="500"></label>
+      <fieldset>
+        <legend>Em qual post?</legend>
+        <label class="inline"><input type="radio" name="destino" value="proximo_post"> Próximo post publicado</label>
+        <label class="inline"><input type="radio" name="destino" value="post"> Um post específico</label>
+        <label class="inline"><input type="radio" name="destino" value="todos"> Posts recentes (qualquer um)</label>
+        <label class="inline"><input type="radio" name="destino" value="live"> Lives (comentários durante a transmissão)</label>
+        <p id="ed-live-aviso" class="muted small" hidden>Na live, a mensagem só é enviada enquanto a transmissão está no ar, e não há resposta pública no comentário (limite da Meta).</p>
+        <div id="ed-media" class="mediagrid" hidden></div>
+      </fieldset>
+      <label>Respostas públicas no comentário <span class="muted small">(opcional, uma por linha; o sistema sorteia uma)</span><textarea id="ed-publicas" rows="3" maxlength="1600"></textarea></label>
+      <label>Webhook do WhatsApp (Clint) <span class="muted small">(usado nas etapas que pedem telefone)</span><input id="ed-webhook" maxlength="2000" placeholder="https://functions-api.clint.digital/..."></label>
+    </div>
+
+    <div class="row between"><h3>Etapas do fluxo</h3><button id="ed-add-step" class="btn small">+ Etapa</button></div>
+    <p class="muted small">A <b>etapa inicial</b> é a DM enviada a quem comenta (só 1 mensagem, regra da Meta). As outras etapas são disparadas por botões ou por espera. Use <code>{primeiro_nome}</code> para o nome da pessoa.</p>
+    <label>Etapa inicial <select id="ed-start"></select></label>
+    <div id="ed-steps"></div>
+  </section>
+</main>
+</body>
+</html>
