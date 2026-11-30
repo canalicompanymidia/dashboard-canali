@@ -79,11 +79,17 @@ export async function POST(request: Request) {
     errorMessage: result.ok ? null : result.message,
   })
 
-  return NextResponse.json({
-    ok: result.ok,
-    ignored: result.ignored ?? false,
-    message: result.message,
-  })
+  // Falha ao gravar (ex.: banco fora do ar) responde erro: assim a Hotmart
+  // reenvia a venda depois. Com 200 ela daria a entrega como feita e a
+  // venda nunca chegaria ao Hub.
+  return NextResponse.json(
+    {
+      ok: result.ok,
+      ignored: result.ignored ?? false,
+      message: result.message,
+    },
+    { status: result.ok ? 200 : 503 },
+  )
 }
 
 /** GET só para conferir se a rota está no ar. */
