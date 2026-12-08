@@ -60,7 +60,20 @@ const Button = z.discriminatedUnion("type", [
   z.object({ type: z.literal("postback"), title: Txt(1, 20), next: StepId }).strict(),
   z.object({ type: z.literal("url"), title: Txt(1, 20), url: HttpsUrl, tag: Tag.optional() }).strict(),
 ]);
-const Msg = z.object({ text: Txt(1, 640), buttons: z.array(Button).max(3).optional() }).strict();
+// Mídia: só links do bucket público ig-media (enviados pelo próprio painel).
+const MEDIA_PREFIX = `${SUPABASE_URL}/storage/v1/object/public/ig-media/`;
+const MediaUrl = (ext: RegExp) => z.string().max(400).refine((u) => u.startsWith(MEDIA_PREFIX) && /^[a-f0-9-]{36}\.[a-z0-9]{3,4}$/.test(u.slice(MEDIA_PREFIX.length)) && ext.test(u), { message: "arquivo inválido" });
+const Msg = z.object({
+  text: z.string().trim().refine(chars(640), { message: "máximo 640 caracteres" })
+    .refine((s) => !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(s), { message: "caracteres inválidos" }),
+  buttons: z.array(Button).max(3).optional(),
+  image: MediaUrl(/\.(jpg|png)$/).optional(),
+  video: MediaUrl(/\.(mp4|mov)$/).optional(),
+}).strict().superRefine((m, ctx) => {
+  if (m.image && m.video) ctx.addIssue({ code: "custom", path: ["video"], message: "use imagem ou vídeo, não os dois" });
+  if (!m.text && !m.image && !m.video) ctx.addIssue({ code: "custom", path: ["text"], message: "escreva o texto da mensagem" });
+  if (!m.text && m.buttons?.length) ctx.addIssue({ code: "custom", path: ["text"], message: "mensagem com botão precisa de texto" });
+});
 const Step = z.object({
   messages: z.array(Msg).min(1).max(10),
   then: z.object({
@@ -88,6 +101,9 @@ const Flow = z.object({
   if (!ids.has(f.start)) ctx.addIssue({ code: "custom", path: ["start"], message: "etapa inicial não existe" });
   const first = f.steps[f.start];
   if (first) {
+    if (first.messages.some((m) => m.image || m.video)) {
+      ctx.addIssue({ code: "custom", path: ["steps", f.start, "messages"], message: "a primeira etapa não pode ter imagem nem vídeo (regra da Meta)" });
+    }
     if (first.messages.length !== 1) {
       ctx.addIssue({ code: "custom", path: ["steps", f.start, "messages"], message: "a primeira etapa só pode ter 1 mensagem (regra da Meta)" });
     }
@@ -141,6 +157,8 @@ const Action = z.discriminatedUnion("action", [
   }).strict(),
   z.object({ action: z.literal("export_leads"), rule_id: RuleId.optional() }).strict(),
   z.object({ action: z.literal("audit") }).strict(),
+  z.object({ action: z.literal("image_upload_url"), mime: z.enum(["image/jpeg", "image/png"]), size: z.number().int().min(1).max(8 * 1024 * 1024) }).strict(),
+  z.object({ action: z.literal("video_upload_url"), mime: z.enum(["video/mp4", "video/quicktime"]), size: z.number().int().min(1).max(25 * 1024 * 1024) }).strict(),
   // Assistente de Direct
   z.object({ action: z.literal("ai_get") }).strict(),
   z.object({
@@ -424,6 +442,16 @@ async function handle(ctx: Ctx, a: z.infer<typeof Action>) {
       }
       await audit(ctx, "export_leads", true, a.rule_id ?? null, `${rows.length} linhas`);
       return { csv: "﻿" + lines.join("\r\n"), linhas: rows.length };
+    }
+
+    case "image_upload_url":
+    case "video_upload_url": {
+      const ext = ({ "image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4", "video/quicktime": "mov" } as Record<string, string>)[a.mime];
+      const path = `${crypto.randomUUID()}.${ext}`;
+      const { data, error } = await db.storage.from("ig-media").createSignedUploadUrl(path);
+      if (error || !data?.signedUrl) throw new HttpError(502, "Não foi possível preparar o envio. Tente de novo.");
+      await audit(ctx, a.action, true, null, `${path} (${Math.round(a.size / 1024)} KB)`);
+      return { upload_url: data.signedUrl, public_url: MEDIA_PREFIX + path };
     }
 
     case "ai_get": {

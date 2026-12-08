@@ -32,7 +32,10 @@ type Cfg = {
 type Button =
   | { type: "postback"; title: string; next: string }
   | { type: "url"; title: string; url: string; tag?: string };
-type Msg = { text: string; buttons?: Button[] };
+type Msg = { text: string; buttons?: Button[]; image?: string; video?: string };
+// Imagens e vídeos das mensagens ficam no bucket público ig-media; só esses links são enviados.
+const MEDIA_PREFIX = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/ig-media/`;
+const midiaOk = (u: unknown): u is string => typeof u === "string" && u.startsWith(MEDIA_PREFIX) && !u.includes("..");
 type Step = {
   messages: Msg[];
   then?: { delay_minutes: number; step: string; max_loops?: number };
@@ -277,6 +280,16 @@ async function runStep(cfg: Cfg, rule: Rule, stepId: string, igsid: string, trig
 
   for (let mi = 0; mi < step.messages.length; mi++) {
     const m = step.messages[mi];
+    // A mídia chega antes do texto (o Instagram não junta anexo e botões na mesma mensagem).
+    const midia = midiaOk(m.video) ? { type: "video", url: m.video } : midiaOk(m.image) ? { type: "image", url: m.image } : null;
+    if (midia) {
+      try {
+        await graph(cfg, `${cfg.ig_user_id}/messages`, {
+          method: "POST", body: { recipient: { id: igsid }, message: { attachment: { type: midia.type, payload: { url: midia.url } } } },
+        });
+      } catch (e) { console.error("mídia recusada", String(e).slice(0, 300)); }
+    }
+    if (!(m.text ?? "").trim() && !m.buttons?.length) continue;
     await sendMsg(cfg, { id: igsid }, await buildMessage(cfg, rule, stepId, mi, m, c, igsid), plainFallback(m, c));
   }
   if (step.tag) await addTag(igsid, step.tag);
