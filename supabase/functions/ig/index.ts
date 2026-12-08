@@ -447,7 +447,15 @@ async function processMessaging(cfg: Cfg, rules: Rule[], ev: any) {
     return;
   }
 
+  // Texto digitado logo depois da primeira DM de uma automação vale como clique no botão dela,
+  // mas só se a pessoa entrou nessa automação nas últimas 24h. Depois disso, a conversa é nova (vai para o Assistente).
+  let fluxoRecente = false;
   if (contact?.rule_id && text) {
+    const { data: lead } = await db.from("ig_leads").select("created_at").eq("ig_scoped_id", sender).eq("rule_id", contact.rule_id)
+      .gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString()).limit(1).maybeSingle();
+    fluxoRecente = !!lead;
+  }
+  if (contact?.rule_id && text && fluxoRecente) {
     const rule = await ruleById(contact.rule_id);
     const flow = rule?.flow;
     if (rule && rule.ativo && flow && contact.current_step === flow.start) {
