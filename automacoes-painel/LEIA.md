@@ -1,13 +1,14 @@
 # Painel de Automações (automacoes.hubcanalicompany.app)
 
-Projeto Vercel `canali-automacoes`, publicado direto (sem Git). Estes são os
-arquivos alterados para a opção "Lives"; os demais (app.orig.js, patch-app.js,
-styles.css, vercel.json, img/) seguem os da publicação anterior.
+Projeto Vercel `canali-automacoes`. Esta pasta é a fonte completa do site publicado:
+`index.html`, `app.js`, `styles.css`, `img/`, `vercel.json` (cabeçalhos de segurança/CSP) e `build.sh`.
 
-Build: `sh build.sh`, saída `dist`, sem install. O build aplica patch-app.js
-e depois patch-live.js sobre o app.js.
+Build na Vercel: comando `sh build.sh`, saída `dist`, instalação `true`. O build só copia os
+arquivos e baixa a fonte General Sans. Não há mais patches: edite `app.js` direto.
 
-As funções do Supabase ficam em `supabase/functions/ig` (motor: webhook,
-consulta, agendados) e `supabase/functions/ig-admin` (API do painel).
-Regra com `media_id = 'LIVE'` vale só para comentários de live
-(campo `live_comments` do webhook da Meta).
+Publicação: envie os arquivos para a API da Vercel (`/v2/files`) e crie o deployment
+(`/v13/deployments`) com `projectSettings` acima. Faça primeiro uma prévia e confira `app.js` com 200.
+
+As funções do Supabase ficam em `supabase/functions/ig` (motor: webhook, consulta, agendados,
+Assistente de Direct) e `supabase/functions/ig-admin` (API do painel).
+Regra com `media_id = 'LIVE'` vale só para comentários de live.
