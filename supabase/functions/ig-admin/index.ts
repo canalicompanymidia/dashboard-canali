@@ -122,6 +122,7 @@ const RuleInput = z.object({
 }).strict();
 
 const RuleId = z.number().int().positive();
+const Igsid = z.string().regex(/^\d{3,40}$/);
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("me") }).strict(),
   z.object({ action: z.literal("status") }).strict(),
@@ -140,6 +141,22 @@ const Action = z.discriminatedUnion("action", [
   }).strict(),
   z.object({ action: z.literal("export_leads"), rule_id: RuleId.optional() }).strict(),
   z.object({ action: z.literal("audit") }).strict(),
+  // Assistente de Direct
+  z.object({ action: z.literal("ai_get") }).strict(),
+  z.object({
+    action: z.literal("ai_save"),
+    ativo: z.boolean(),
+    oferta_momento: z.string().max(8000).refine((s) => !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(s), "caracteres inválidos"),
+    instrucoes_extras: z.string().max(4000).refine((s) => !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(s), "caracteres inválidos"),
+    teto_diario_brl: z.number().min(0).max(500),
+  }).strict(),
+  z.object({
+    action: z.literal("ai_list"),
+    filtro: z.enum(["humano", "todas"]).default("humano"),
+    page: z.number().int().min(0).max(10000).default(0),
+  }).strict(),
+  z.object({ action: z.literal("ai_get_conv"), igsid: Igsid }).strict(),
+  z.object({ action: z.literal("ai_set"), igsid: Igsid, op: z.enum(["resolver", "devolver_ia", "pausar"]) }).strict(),
 ]);
 
 // ---------- autenticação e autorização ----------
@@ -407,6 +424,80 @@ async function handle(ctx: Ctx, a: z.infer<typeof Action>) {
       }
       await audit(ctx, "export_leads", true, a.rule_id ?? null, `${rows.length} linhas`);
       return { csv: "﻿" + lines.join("\r\n"), linhas: rows.length };
+    }
+
+    case "ai_get": {
+      const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const [{ data: cfg }, { data: uso }, humano, pend] = await Promise.all([
+        db.from("ig_ai_config").select("ativo, oferta_momento, instrucoes_extras, teto_diario_brl, max_respostas, espera_segundos, pausa_humano_horas, modelo_economico, modelo_forte, updated_at").eq("id", 1).single(),
+        db.from("ig_ai_usage").select("custo_brl, chamadas").eq("dia", hoje).maybeSingle(),
+        db.from("ig_ai_conversations").select("igsid", { count: "exact", head: true }).eq("precisa_humano", true),
+        db.from("ig_ai_conversations").select("igsid", { count: "exact", head: true }).not("pendente_desde", "is", null).eq("status", "ia"),
+      ]);
+      return {
+        config: cfg, gasto_hoje: Number(uso?.custo_brl ?? 0), chamadas_hoje: uso?.chamadas ?? 0,
+        precisa_humano: humano.count ?? 0, na_fila: pend.count ?? 0, chave_configurada: !!Deno.env.get("ANTHROPIC_API_KEY"),
+      };
+    }
+
+    case "ai_save": {
+      const { error } = await db.from("ig_ai_config").update({
+        ativo: a.ativo, oferta_momento: a.oferta_momento.trim(), instrucoes_extras: a.instrucoes_extras.trim(),
+        teto_diario_brl: Math.round(a.teto_diario_brl * 100) / 100, updated_at: new Date().toISOString(),
+      }).eq("id", 1);
+      if (error) throw error;
+      await audit(ctx, a.ativo ? "assistente_ligado" : "assistente_desligado", true, null, `teto R$${a.teto_diario_brl}`);
+      return { ok: true };
+    }
+
+    case "ai_list": {
+      const size = 50;
+      let q = db.from("ig_ai_conversations")
+        .select("igsid, status, precisa_humano, motivo, quente, respostas_ia, ultima_msg_usuario_at, updated_at", { count: "exact" })
+        .order("updated_at", { ascending: false }).range(a.page * size, a.page * size + size - 1);
+      if (a.filtro === "humano") q = q.eq("precisa_humano", true);
+      const { data, count, error } = await q;
+      if (error) throw error;
+      const ids = (data ?? []).map((c) => c.igsid);
+      const [{ data: contatos }, { data: ultimas }] = await Promise.all([
+        ids.length ? db.from("ig_contacts").select("igsid, first_name, username").in("igsid", ids) : Promise.resolve({ data: [] as any[] }),
+        ids.length ? db.from("ig_ai_messages").select("igsid, papel, texto, at").in("igsid", ids).order("at", { ascending: false }).limit(500) : Promise.resolve({ data: [] as any[] }),
+      ]);
+      const cm = new Map((contatos ?? []).map((c: any) => [c.igsid, c]));
+      const um = new Map<string, any>();
+      for (const m of ultimas ?? []) if (!um.has(m.igsid)) um.set(m.igsid, m);
+      return {
+        conversas: (data ?? []).map((c) => {
+          const ct: any = cm.get(c.igsid) ?? {};
+          const u = um.get(c.igsid);
+          return {
+            igsid: c.igsid, nome: ct.first_name ?? "", username: ct.username ?? "", status: c.status,
+            precisa_humano: c.precisa_humano, motivo: c.motivo ?? "", quente: c.quente, respostas_ia: c.respostas_ia,
+            ultima: u ? { papel: u.papel, texto: Array.from(String(u.texto)).slice(0, 160).join(""), at: u.at } : null,
+            atualizado: c.updated_at,
+          };
+        }),
+        total: count ?? 0, page: a.page, page_size: size,
+      };
+    }
+
+    case "ai_get_conv": {
+      const { data, error } = await db.from("ig_ai_messages").select("papel, texto, at, modelo, custo_brl")
+        .eq("igsid", a.igsid).order("at", { ascending: false }).limit(100);
+      if (error) throw error;
+      return { mensagens: (data ?? []).reverse() };
+    }
+
+    case "ai_set": {
+      const agora = new Date().toISOString();
+      const patch = a.op === "resolver" ? { precisa_humano: false, motivo: null, updated_at: agora }
+        : a.op === "devolver_ia" ? { status: "ia", precisa_humano: false, motivo: null, respostas_ia: 0, humano_ultimo_at: null, updated_at: agora }
+        : { status: "pausada", precisa_humano: false, pendente_desde: null, updated_at: agora };
+      const { data, error } = await db.from("ig_ai_conversations").update(patch).eq("igsid", a.igsid).select("igsid").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new HttpError(404, "Conversa não encontrada.");
+      await audit(ctx, `assistente_${a.op}`, true, null, a.igsid);
+      return { ok: true };
     }
 
     case "audit": {

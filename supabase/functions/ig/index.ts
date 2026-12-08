@@ -2,6 +2,7 @@
 // Rotas: /ig/webhook (Meta) | /ig/poll (cron: comentários + passos agendados) | /ig/refresh (cron)
 //        /ig/r (redirecionamento rastreado de links). Exportação/status: só pelo painel autenticado (ig-admin).
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { enfileirar, getAiCfg, registrarEco, rodarAssistente, textoDaMensagem } from "./assistente.ts";
 
 const db = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -128,6 +129,11 @@ async function graph(
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${res.status} ${JSON.stringify(json?.error ?? json)}`);
+  // Guarda o id de toda DM enviada pela API: o eco que não estiver na lista foi escrito pelo time no app.
+  if (opts.method === "POST" && path.endsWith("/messages") && typeof json?.message_id === "string") {
+    const { error } = await db.from("ig_sent_mids").insert({ mid: json.message_id });
+    if (error && error.code !== "23505") console.warn("registro de envio falhou", error.message);
+  }
   return json;
 }
 
@@ -367,8 +373,12 @@ async function processComment(cfg: Cfg, rules: Rule[], c: IncomingComment, sourc
 
 async function processMessaging(cfg: Cfg, rules: Rule[], ev: any) {
   const sender = ev?.sender?.id;
+  if (ev?.message?.is_echo) {
+    const ai = await getAiCfg(db);
+    if (ai?.ativo) await registrarEco(db, ev);
+    return;
+  }
   if (typeof sender !== "string" || !/^\d{3,40}$/.test(sender) || sender === cfg.ig_user_id) return;
-  if (ev?.message?.is_echo) return;
   if (!ev?.postback && !ev?.message) return;
 
   await upsertContact(sender, { last_interaction_at: new Date().toISOString() });
@@ -447,6 +457,11 @@ async function processMessaging(cfg: Cfg, rules: Rule[], ev: any) {
       return;
     }
   }
+
+  // Nenhuma automação tratou esta DM: vai para o Assistente de Direct (se estiver ligado).
+  const ai = await getAiCfg(db);
+  const conteudo = ai?.ativo ? textoDaMensagem(ev) : "";
+  if (ai && conteudo) await enfileirar(db, ai, sender, conteudo, typeof ev?.message?.mid === "string" ? ev.message.mid : null);
 }
 
 async function runScheduled(cfg: Cfg) {
@@ -533,7 +548,18 @@ async function handlePoll(req: Request) {
   if (!cfg.access_token || !cfg.ig_user_id) return Response.json({ skipped: true });
 
   const agendados = await runScheduled(cfg);
-  if (!cfg.polling_enabled) return Response.json({ agendados });
+  let assistente: Record<string, number> = {};
+  try {
+    assistente = await rodarAssistente(db, async (igsid, texto) => {
+      const r = await graph(cfg, `${cfg.ig_user_id}/messages`, { method: "POST", body: { recipient: { id: igsid }, message: { text: texto } } });
+      return typeof r?.message_id === "string" ? r.message_id : null;
+    }, async (igsid) => {
+      let c = await getContact(igsid) ?? await upsertContact(igsid, {});
+      c = await ensureName(cfg, c);
+      return { nome: c.first_name, username: c.username, tags: c.tags ?? [] };
+    });
+  } catch (e) { console.error("assistente", String(e).slice(0, 300)); }
+  if (!cfg.polling_enabled) return Response.json({ agendados, assistente });
 
   // Regras de live só funcionam pelo webhook (a live não fica na lista de posts).
   const rules = (await activeRules()).filter((r) => r.media_id !== LIVE);
@@ -580,7 +606,7 @@ async function handlePoll(req: Request) {
     }
   }
   await db.from("ig_config").update({ last_poll_at: new Date().toISOString() }).eq("id", 1);
-  return Response.json({ agendados, posts: mediaIds.size, results });
+  return Response.json({ agendados, assistente, posts: mediaIds.size, results });
 }
 
 async function handleRedirect(url: URL) {
@@ -629,6 +655,7 @@ async function handleRefresh(req: Request) {
     console.error("refresh", String(e).slice(0, 200));
   }
   await db.from("ig_webhook_log").delete().lt("received_at", new Date(Date.now() - 7 * 86400_000).toISOString());
+  await db.from("ig_sent_mids").delete().lt("at", new Date(Date.now() - 7 * 86400_000).toISOString());
   await db.from("ig_admin_audit").delete().lt("at", new Date(Date.now() - 365 * 86400_000).toISOString());
   return Response.json(out);
 }
