@@ -144,6 +144,10 @@ function blocoSistema(ai: AiCfg): Anthropic.TextBlockParam[] {
   }];
 }
 
+export function agoraSP(d = new Date()): string {
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+}
+
 export function diaSP(d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
@@ -318,7 +322,7 @@ export async function rodarAssistente(
       const ctx = await contextoDe(c.igsid);
       const restantes = ai.max_respostas - c.respostas_ia;
       const contexto = [
-        `Data de hoje: ${diaSP()} (horário de Brasília).`,
+        `Agora: ${agoraSP()} (horário de Brasília). Cumprimente de acordo com esse horário (bom dia até 11h59, boa tarde de 12h a 17h59, boa noite a partir de 18h), mesmo que a pessoa tenha escrito em outro horário.`,
         `Pessoa: ${ctx.nome ?? "nome desconhecido"}${ctx.username ? ` (@${ctx.username})` : ""}.`,
         ctx.tags.length ? `Etiquetas das automações: ${ctx.tags.join(", ")}.` : "",
         restantes <= 1 ? "Esta é a sua última resposta nesta conversa: se ela não estiver resolvida, avise que alguém do time vai continuar por aqui." : "",
