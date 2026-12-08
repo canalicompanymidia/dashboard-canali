@@ -311,7 +311,11 @@
   }
 
   // ---------- regras ----------
+  // Lista em linhas: interruptor, nome + gatilho, leads e ações. Busca e filtro no topo.
   let regrasCache = [];
+  let filtroRegras = { texto: "", estado: "todas" };
+  const num = (x) => new Intl.NumberFormat("pt-BR").format(x);
+
   async function carregarRegras() {
     const box = $("lista-regras"); clear(box);
     try {
@@ -319,56 +323,80 @@
       regrasCache = rules;
       const ativas = rules.filter((r) => r.ativo).length;
       const leads = rules.reduce((t, r) => t + (Number(r.leads) || 0), 0);
-      const n = (x) => new Intl.NumberFormat("pt-BR").format(x);
-      $("ola-apoio").textContent = `${ativas === 1 ? "1 automação ativa" : n(ativas) + " automações ativas"} e ${leads === 1 ? "1 lead" : n(leads) + " leads"} no total.`;
-      if (!rules.length) box.append(h("p", { class: "muted", text: "Nenhuma automação ainda." }));
-      for (const r of rules) box.append(cardRegra(r));
+      $("ola-apoio").textContent = `${ativas === 1 ? "1 automação ativa" : num(ativas) + " automações ativas"} e ${leads === 1 ? "1 lead" : num(leads) + " leads"} no total.`;
+      desenharRegras();
     } catch (e) { box.append(h("p", { class: "msg err", text: e.message })); }
   }
 
+  function desenharRegras() {
+    const box = $("lista-regras"); clear(box);
+    const contagem = { todas: regrasCache.length, ativas: regrasCache.filter((r) => r.ativo).length };
+    contagem.pausadas = contagem.todas - contagem.ativas;
+    const seg = $("regras-filtro"); clear(seg);
+    for (const [v, t] of [["todas", "Todas"], ["ativas", "Ativas"], ["pausadas", "Pausadas"]]) {
+      seg.append(h("button", {
+        type: "button", role: "radio", "aria-checked": String(filtroRegras.estado === v), class: "seg-op" + (filtroRegras.estado === v ? " on" : ""),
+        onclick: () => { filtroRegras.estado = v; desenharRegras(); },
+      }, t, h("span", { class: "seg-n", text: num(contagem[v]) })));
+    }
+    if (!regrasCache.length) {
+      box.append(h("div", { class: "vazio-lista" },
+        h("p", { text: "Nenhuma automação ainda." }),
+        h("button", { type: "button", class: "btn primary", text: "Criar a primeira automação", onclick: () => abrirEditor(null) })));
+      return;
+    }
+    const q = norm(filtroRegras.texto);
+    const lista = regrasCache
+      .filter((r) => filtroRegras.estado === "todas" || (filtroRegras.estado === "ativas") === !!r.ativo)
+      .filter((r) => !q || norm(r.nome).includes(q) || (r.keywords || []).some((k) => norm(k).includes(q)))
+      .sort((a, b) => (b.ativo - a.ativo) || (b.id - a.id));
+    if (!lista.length) { box.append(h("p", { class: "muted vazio-lista", text: "Nenhuma automação encontrada com esse filtro." })); return; }
+    for (const r of lista) box.append(linhaRegra(r));
+  }
+  const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+  $("regras-busca").addEventListener("input", (e) => { filtroRegras.texto = e.target.value; desenharRegras(); });
+
   function destinoTxt(r) {
-    if (r.destino.tipo === "proximo_post") return "Aguardando o próximo post";
-    if (r.destino.tipo === "post") return "Post específico";
-    if (r.destino.tipo === "live") return "Lives";
-    return "Posts recentes";
+    if (r.destino.tipo === "proximo_post") return r.media_id ? "Post" : "Aguardando o próximo post";
+    if (r.destino.tipo === "post") return "Post";
+    if (r.destino.tipo === "live") return "Live";
+    return "Qualquer post";
   }
 
-  function cardRegra(r) {
-    const toggle = h("button", {
-      class: "btn small", text: r.ativo ? "Pausar" : "Ativar",
-      onclick: async () => {
-        toggle.disabled = true;
-        try { await api({ action: "set_active", id: r.id, ativo: !r.ativo }); await carregarRegras(); }
-        catch (e) { alertaCard(card, e.message); toggle.disabled = false; }
-      },
-    });
-    const card = h("div", { class: "rule" },
-      h("div", { class: "row between" }, h("span", { class: "nome", text: r.nome }), h("span", { class: "pill " + (r.ativo ? "on" : "off"), text: r.ativo ? "Ativa" : "Pausada" })),
-      h("div", { class: "muted small", text: "Palavras: " + (r.keywords || []).join(", ") }),
-      h("div", { class: "muted small", text: destinoTxt(r) + " · " + r.leads + " leads" }),
-      h("div", { class: "acoes" },
-        toggle,
-        h("button", { class: "btn small", text: "Editar", onclick: () => abrirEditor(r.id) }),
-        h("button", {
-          class: "btn small", text: "Duplicar",
-          onclick: async () => { try { await api({ action: "duplicate_rule", id: r.id }); await carregarRegras(); } catch (e) { alertaCard(card, e.message); } },
+  function linhaRegra(r) {
+    const aviso = h("span", { class: "ajuda erro linha-aviso" });
+    const sw = h("label", { class: "switch linha-switch", title: r.ativo ? "Pausar" : "Ativar" },
+      h("input", {
+        type: "checkbox", role: "switch", checked: r.ativo, "aria-label": `${r.ativo ? "Pausar" : "Ativar"} ${r.nome}`,
+        onchange: async (e) => {
+          e.target.disabled = true;
+          try { await api({ action: "set_active", id: r.id, ativo: e.target.checked }); r.ativo = e.target.checked; await carregarRegras(); }
+          catch (err) { e.target.checked = r.ativo; e.target.disabled = false; aviso.textContent = err.message; }
+        },
+      }),
+      h("span", { class: "switch-ui", "aria-hidden": "true" }));
+    const palavras = (r.keywords || []).slice(0, 4).join(", ") + ((r.keywords || []).length > 4 ? ` e mais ${r.keywords.length - 4}` : "");
+    return h("div", { class: "linha-regra" + (r.ativo ? "" : " pausada") },
+      sw,
+      h("button", { type: "button", class: "linha-corpo", onclick: () => abrirEditor(r.id) },
+        h("span", { class: "linha-nome", text: r.nome }),
+        h("span", { class: "linha-gatilho" }, ic("comentario"), palavras || "sem palavra-chave", h("span", { class: "linha-onde", text: destinoTxt(r) }))),
+      h("div", { class: "linha-leads" }, h("b", { text: num(Number(r.leads) || 0) }), h("span", { text: Number(r.leads) === 1 ? "lead" : "leads" })),
+      h("div", { class: "linha-acoes" },
+        btnIcone("lapis", `Editar ${r.nome}`, () => abrirEditor(r.id)),
+        btnIcone("copiar", `Duplicar ${r.nome}`, async () => {
+          try { await api({ action: "duplicate_rule", id: r.id }); await carregarRegras(); } catch (err) { aviso.textContent = err.message; }
         }),
-        h("button", {
-          class: "btn small danger", text: "Excluir",
-          onclick: async () => {
-            if (r.ativo) return alertaCard(card, "Pause antes de excluir.");
-            const nome = window.prompt(`Para excluir, digite o nome exato:\n${r.nome}`);
-            if (nome == null) return;
-            try { await api({ action: "delete_rule", id: r.id, confirm_nome: nome.slice(0, 80) }); await carregarRegras(); }
-            catch (e) { alertaCard(card, e.message); }
-          },
-        }),
-      ),
-      h("p", { class: "msg err small" }),
+        btnIcone("lixo", `Excluir ${r.nome}`, async () => {
+          if (r.ativo) { aviso.textContent = "Pause a automação antes de excluir."; return; }
+          const nome = window.prompt(`Para excluir, digite o nome exato:\n${r.nome}`);
+          if (nome == null) return;
+          try { await api({ action: "delete_rule", id: r.id, confirm_nome: nome.slice(0, 80) }); await carregarRegras(); } catch (err) { aviso.textContent = err.message; }
+        })),
+      aviso,
     );
-    return card;
   }
-  const alertaCard = (card, t) => { card.querySelector(".msg").textContent = t; };
 
   // ---------- editor ----------
   // Uma automação = gatilho (comentário com palavra-chave) + etapas de DM.
@@ -389,6 +417,7 @@
     relogio: "M12 7v5l3 2|M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
     fechar: "M6 6l12 12|M18 6L6 18",
     comentario: "M4 5h16v11H9l-5 4z",
+    copiar: "M9 9h11v11H9z|M5 15H4V4h11v1",
   };
   function ic(nome) {
     const s = document.createElementNS(SVGNS, "svg");

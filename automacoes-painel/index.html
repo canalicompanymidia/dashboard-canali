@@ -86,7 +86,11 @@
         <h2>Automações</h2>
         <button id="btn-nova" class="btn primary small">+ Nova automação</button>
       </div>
-      <div id="lista-regras" class="grid"></div>
+      <div class="regras-barra">
+        <input id="regras-busca" type="search" placeholder="Buscar por nome ou palavra-chave" aria-label="Buscar automações" autocomplete="off">
+        <div id="regras-filtro" class="seg" role="radiogroup" aria-label="Mostrar"></div>
+      </div>
+      <div id="lista-regras" class="lista-regras"></div>
     </div>
 
     <div id="t-leads" class="tabpane" hidden>

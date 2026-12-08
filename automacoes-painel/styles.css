@@ -287,3 +287,33 @@ tbody tr:hover td{background:var(--elevada)}
   .depois summary{flex-wrap:wrap}
   .depois summary .ajuda{flex-basis:100%;margin:0 0 0 24px;text-align:left}
 }
+
+/* ---- Lista de automações ---- */
+.regras-barra{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 16px}
+#regras-busca{flex:1;min-width:220px;margin:0}
+.regras-barra .seg{margin:0}
+.seg-n{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.7}
+.lista-regras{background:var(--superficie);border:1px solid var(--linha);border-radius:var(--raio-lg);overflow:hidden}
+.linha-regra{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:16px;padding:12px 16px 12px 20px;border-bottom:1px solid var(--linha)}
+.linha-regra:last-child{border-bottom:0}
+.linha-regra:hover{background:var(--elevada)}
+.linha-regra.pausada .linha-nome,.linha-regra.pausada .linha-leads b{color:var(--texto-suave)}
+.linha-switch{margin:0}
+.linha-corpo{display:flex;flex-direction:column;gap:2px;min-width:0;padding:4px 0;border:0;background:none;color:var(--texto);font:inherit;text-align:left;cursor:pointer}
+.linha-nome{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.linha-corpo:hover .linha-nome{text-decoration:underline;text-underline-offset:3px}
+.linha-gatilho{display:flex;align-items:center;gap:6px;min-width:0;color:var(--texto-suave);font-size:13px;line-height:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.linha-onde{flex:none;margin-left:4px;padding:0 8px;border:1px solid var(--linha);border-radius:var(--raio-pill);font-size:12px}
+.linha-leads{display:flex;flex-direction:column;align-items:flex-end;min-width:56px;line-height:18px}
+.linha-leads b{font-size:16px;font-variant-numeric:tabular-nums}
+.linha-leads span{font-size:12px;color:var(--texto-suave)}
+.linha-acoes{display:flex;gap:2px}
+.linha-aviso{grid-column:2/-1;margin:0}
+.linha-aviso:empty{display:none}
+.vazio-lista{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:24px}
+.vazio-lista p{margin:0}
+@media (max-width:720px){
+  .linha-regra{grid-template-columns:auto minmax(0,1fr) auto;gap:12px;padding:12px}
+  .linha-acoes{grid-column:2/-1;justify-content:flex-start;margin-left:-6px}
+  .linha-gatilho .linha-onde{display:none}
+}
