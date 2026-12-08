@@ -77,6 +77,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="regras" role="tab">Automações</button>
       <button class="tab" data-tab="leads" role="tab">Leads</button>
+      <button class="tab" data-tab="assistente" role="tab">Assistente</button>
       <button class="tab" data-tab="registro" role="tab">Registro</button>
     </nav>
 
@@ -102,6 +103,33 @@
       <div class="row between"><button id="leads-prev" class="btn small">‹ Anteriores</button><span id="leads-info" class="muted"></span><button id="leads-next" class="btn small">Próximos ›</button></div>
     </div>
 
+    <div id="t-assistente" class="tabpane" hidden>
+      <h2>Assistente de Direct</h2>
+      <p class="muted small">A IA responde as DMs que não fazem parte de nenhuma automação. Quando não pode resolver, gasta o teto do dia ou chega ao limite da conversa, ela marca a conversa em "Precisa de humano".</p>
+      <div id="ai-resumo" class="status"></div>
+      <div class="card">
+        <label class="inline"><input id="ai-ativo" type="checkbox"> Assistente ligado</label>
+        <label>Teto de gasto por dia (R$)<input id="ai-teto" type="number" min="0" max="500" step="0.5" inputmode="decimal"></label>
+        <label>Ofertas do momento <span class="muted small">(única fonte de produtos, preços e links que a IA pode usar)</span><textarea id="ai-oferta" rows="14" maxlength="8000"></textarea></label>
+        <label>Instruções extras <span class="muted small">(opcional: avisos da semana, tom, o que evitar)</span><textarea id="ai-extras" rows="4" maxlength="4000"></textarea></label>
+        <p id="ai-regras" class="muted small"></p>
+        <div class="row gap"><button id="ai-salvar" class="btn primary">Salvar</button></div>
+        <p id="ai-msg" class="msg" role="alert"></p>
+      </div>
+      <div class="row between wrap">
+        <h2>Conversas</h2>
+        <select id="ai-filtro" aria-label="Filtrar conversas">
+          <option value="humano">Precisa de humano</option>
+          <option value="todas">Todas</option>
+        </select>
+      </div>
+      <div class="tablewrap"><table id="tb-ai"><thead><tr>
+        <th>Atualizada</th><th>Pessoa</th><th>Situação</th><th>Motivo</th><th>Última mensagem</th><th>Ações</th>
+      </tr></thead><tbody></tbody></table></div>
+      <div class="row between"><button id="ai-prev" class="btn small">‹ Anteriores</button><span id="ai-info" class="muted"></span><button id="ai-next" class="btn small">Próximas ›</button></div>
+      <div id="ai-detalhe" class="card" hidden></div>
+    </div>
+
     <div id="t-registro" class="tabpane" hidden>
       <h2>Registro de alterações</h2>
       <div class="tablewrap"><table id="tb-audit"><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Automação</th><th>Detalhe</th></tr></thead><tbody></tbody></table></div>
@@ -110,36 +138,25 @@
 
   <!-- Editor -->
   <section id="v-editor" hidden>
-    <div class="row between wrap">
-      <div><p class="rotulo">Editor</p><h2 id="ed-titulo">Automação</h2></div>
-      <div class="row gap">
-        <button id="ed-cancelar" class="btn ghost">Cancelar</button>
-        <button id="ed-salvar" class="btn primary">Salvar</button>
-      </div>
+    <div class="ed-topo">
+      <button id="ed-cancelar" class="btn ghost small ed-voltar" type="button" aria-label="Voltar para as automações sem salvar">Automações</button>
+      <input id="ed-nome" class="ed-nome" maxlength="80" placeholder="Nome da automação" aria-label="Nome da automação" autocomplete="off">
+      <button id="ed-salvar" class="btn primary" type="button">Salvar</button>
     </div>
     <p id="ed-msg" class="msg" role="alert"></p>
     <div id="ed-erros" class="erros" hidden></div>
-
-    <div class="card">
-      <label>Nome da automação<input id="ed-nome" maxlength="80"></label>
-      <label>Palavras-chave <span class="muted small">(separe por vírgula; não diferencia maiúsculas nem acentos)</span><input id="ed-keywords" maxlength="500"></label>
-      <fieldset>
-        <legend>Em qual post?</legend>
-        <label class="inline"><input type="radio" name="destino" value="proximo_post"> Próximo post publicado</label>
-        <label class="inline"><input type="radio" name="destino" value="post"> Um post específico</label>
-        <label class="inline"><input type="radio" name="destino" value="todos"> Posts recentes (qualquer um)</label>
-        <label class="inline"><input type="radio" name="destino" value="live"> Lives (comentários durante a transmissão)</label>
-        <p id="ed-live-aviso" class="muted small" hidden>Na live, a mensagem só é enviada enquanto a transmissão está no ar, e não há resposta pública no comentário (limite da Meta).</p>
-        <div id="ed-media" class="mediagrid" hidden></div>
-      </fieldset>
-      <label>Respostas públicas no comentário <span class="muted small">(opcional, uma por linha; o sistema sorteia uma)</span><textarea id="ed-publicas" rows="3" maxlength="1600"></textarea></label>
-      <label>Webhook do WhatsApp (Clint) <span class="muted small">(usado nas etapas que pedem telefone)</span><input id="ed-webhook" maxlength="2000" placeholder="https://functions-api.clint.digital/..."></label>
+    <div class="ed-grid">
+      <div class="ed-col">
+        <div id="ed-gatilho" class="bloco"></div>
+        <div id="ed-fluxo"></div>
+        <details id="ed-integracao" class="bloco extra">
+          <summary>Enviar o telefone para o WhatsApp (Clint)</summary>
+          <label>Link do webhook da Clint<input id="ed-webhook" maxlength="2000" inputmode="url" placeholder="https://functions-api.clint.digital/..."></label>
+          <p class="ajuda">Usado nas etapas que pedem o telefone da pessoa.</p>
+        </details>
+      </div>
+      <aside class="ed-previa" aria-label="Prévia da conversa no direct"><div id="ed-previa" class="previa"></div></aside>
     </div>
-
-    <div class="row between"><h3>Etapas do fluxo</h3><button id="ed-add-step" class="btn small">+ Etapa</button></div>
-    <p class="muted small">A <b>etapa inicial</b> é a DM enviada a quem comenta (só 1 mensagem, regra da Meta). As outras etapas são disparadas por botões ou por espera. Use <code>{primeiro_nome}</code> para o nome da pessoa.</p>
-    <label>Etapa inicial <select id="ed-start"></select></label>
-    <div id="ed-steps"></div>
   </section>
 </main>
 </body>
