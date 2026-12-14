@@ -65,6 +65,7 @@ import {
   StatusPicker,
 } from '@/components/tasks/pickers'
 import { useTasks } from '@/components/tasks/provider'
+import { TextoComLinks } from '@/components/tasks/texto-com-links'
 import { useAcao } from '@/components/tasks/use-acao'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -1479,7 +1480,9 @@ function LinhaComentario({
           </div>
         </div>
       ) : (
-        <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-wrap">{comentario.texto}</p>
+        <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <TextoComLinks texto={comentario.texto} />
+        </p>
       )}
     </li>
   )
