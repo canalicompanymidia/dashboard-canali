@@ -28,8 +28,7 @@ export default async function AdminActionsPage() {
                 Ações de marketing
               </CardTitle>
               <CardDescription>
-                Campanhas, funis e webinários exibidos no Bloco 3. Rascunhos e arquivadas ficam
-                ocultos na Home.
+                Rascunhos e arquivadas não aparecem na Home.
               </CardDescription>
             </div>
             <Badge variant="muted">{actions.length} ação(ões)</Badge>

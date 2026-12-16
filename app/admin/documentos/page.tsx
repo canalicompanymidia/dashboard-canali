@@ -24,7 +24,7 @@ export default async function AdminDocumentsPage() {
                 Repositório de documentos
               </CardTitle>
               <CardDescription>
-                Categorias e links exibidos nas abas do Bloco 4 da Home.
+                Links e arquivos do Acesso rápido da Home.
               </CardDescription>
             </div>
             <Badge variant="muted">

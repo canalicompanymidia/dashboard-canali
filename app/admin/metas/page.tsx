@@ -3,6 +3,7 @@ import { Plus, Target, TrendingUp } from 'lucide-react'
 import { GoalForm } from '@/components/admin/goal-form'
 import { MonthlyFinancialsTable } from '@/components/admin/monthly-financials-table'
 import { Badge } from '@/components/ui/badge'
+import { ComoFunciona } from '@/components/admin/como-funciona'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getBusinessDateParts } from '@/lib/calculations'
 import {
@@ -37,7 +38,7 @@ export default async function AdminGoalsPage() {
                 Metas anuais de {year}
               </CardTitle>
               <CardDescription>
-                Cada meta vira um painel no Bloco 1 da Home, com barra de progresso e projeção.
+                Cada meta vira um painel na Home.
               </CardDescription>
             </div>
             <Badge variant="muted">{goals.length} meta(s)</Badge>
@@ -86,7 +87,7 @@ export default async function AdminGoalsPage() {
                 Fechamento mensal & EBITDA de {year}
               </CardTitle>
               <CardDescription>
-                Lance o EBITDA de cada mês. O acumulado do ano aparece nos dois painéis da Home.
+                EBITDA de cada mês.
               </CardDescription>
             </div>
 
@@ -102,7 +103,7 @@ export default async function AdminGoalsPage() {
         </CardHeader>
 
         <CardContent className="space-y-3">
-          <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+          <ComoFunciona>
             <p>
               <strong className="text-foreground">Faturamento oficial</strong> substitui o número
               dos webhooks no cálculo da meta — preencha só quando o mês fechar na contabilidade.
@@ -114,7 +115,7 @@ export default async function AdminGoalsPage() {
               acumulado é calculado de verdade (soma ÷ soma). Só com o percentual, vira média
               simples dos meses informados.
             </p>
-          </div>
+          </ComoFunciona>
 
           <MonthlyFinancialsTable
             year={year}

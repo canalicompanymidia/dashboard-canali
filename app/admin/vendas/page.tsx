@@ -1,9 +1,10 @@
-import { HandCoins, Info } from 'lucide-react'
+import { HandCoins } from 'lucide-react'
 
 import { ManualRevenueTable } from '@/components/admin/manual-revenue-table'
 import { Badge } from '@/components/ui/badge'
+import { ComoFunciona } from '@/components/admin/como-funciona'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { PLATFORM_LABELS, getBusinessDateParts } from '@/lib/calculations'
+import { getBusinessDateParts } from '@/lib/calculations'
 import { getManualPlatformRevenue, getMonthlyRevenueByPlatform } from '@/lib/data'
 import type { PlatformSource } from '@/lib/types'
 import { formatCurrency } from '@/lib/utils'
@@ -56,8 +57,7 @@ export default async function AdminSalesPage() {
                 Faturamento manual de {year}
               </CardTitle>
               <CardDescription>
-                Para plataformas sem integração. O valor entra somado ao da Hotmart nas Métricas
-                do Mês e nas Metas Anuais da Home.
+                Plataformas sem integração automática.
               </CardDescription>
             </div>
             <div className="text-right">
@@ -70,9 +70,7 @@ export default async function AdminSalesPage() {
         </CardHeader>
 
         <CardContent>
-          <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-            <Info className="mt-0.5 size-4 shrink-0" />
-            <div className="space-y-1">
+          <ComoFunciona>
               <p>
                 <strong className="text-foreground">Bruto</strong> é o faturamento aprovado do mês,
                 já sem os reembolsos. Deixe <strong className="text-foreground">Líquido</strong> em
@@ -96,8 +94,7 @@ export default async function AdminSalesPage() {
                 palavra final: se um mês tiver &quot;faturamento oficial&quot; preenchido, ele
                 substitui a soma automática daquele mês no cálculo da meta.
               </p>
-            </div>
-          </div>
+          </ComoFunciona>
         </CardContent>
       </Card>
 
@@ -131,10 +128,6 @@ export default async function AdminSalesPage() {
         )
       })}
 
-      <p className="px-1 text-xs text-muted-foreground">
-        Plataformas com integração ativa não aparecem aqui — a Hotmart chega por webhook e é
-        exibida na Home como {PLATFORM_LABELS.hotmart}.
-      </p>
     </div>
   )
 }
