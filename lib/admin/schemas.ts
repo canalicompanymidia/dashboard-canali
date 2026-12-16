@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { DIAS_SEMANA_CODIGOS } from '@/lib/dias-semana'
+import { CAMINHO_DOCUMENTO } from '@/lib/documentos'
 
 /**
  * Validação das entradas do painel administrativo.
@@ -346,9 +347,16 @@ export const documentSchema = z.object({
   ),
   title: requiredText('Informe o título.', 160),
   description: optionalText,
-  url: requiredText('Informe a URL.').refine((value) => /^https?:\/\//.test(value), {
+  // Link OU arquivo enviado: um dos dois é obrigatório (conferido abaixo).
+  url: optionalText.refine((value) => !value || /^https?:\/\//.test(value), {
     message: 'A URL deve começar com http:// ou https://',
   }),
+  arquivo_caminho: optionalText.refine((value) => !value || CAMINHO_DOCUMENTO.test(value), {
+    message: 'Arquivo inválido. Envie de novo.',
+  }),
+  arquivo_nome: optionalText,
+  arquivo_mime: optionalText,
+  arquivo_tamanho: optionalNumber,
   provider: z.preprocess((value) => blankToNull(value) ?? 'link', z.string()),
   tags: z.preprocess(
     (value) => (value === undefined || value === null ? '' : String(value)),
@@ -360,6 +368,9 @@ export const documentSchema = z.object({
     ),
   ),
   sort_order: optionalNumber,
+}).refine((doc) => Boolean(doc.url || doc.arquivo_caminho), {
+  message: 'Informe a URL ou envie um arquivo.',
+  path: ['url'],
 })
 
 export const vaultCredentialSchema = z.object({

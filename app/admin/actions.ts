@@ -22,6 +22,7 @@ import { buscarColaborador, getColaborador } from '@/lib/auth'
 import { encryptSecret, isVaultEncryptionConfigured } from '@/lib/crypto'
 import { PLATFORM_LABELS } from '@/lib/calculations'
 import { syncMetaAdsSpend } from '@/lib/integrations/meta-ads'
+import { BUCKET_DOCUMENTOS, nomeDeArquivoSeguro, TAMANHO_MAX_DOCUMENTO } from '@/lib/documentos'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 import { formatCurrency, slugify } from '@/lib/utils'
 import {
@@ -581,8 +582,36 @@ export async function saveDocument(
   const supabase = getSupabaseAdminClient()
   if (!supabase) return NO_DB
 
-  const { id, sort_order, ...values } = parsed.data
-  const payload = { ...values, sort_order: sort_order ?? 0 }
+  const { id, sort_order, arquivo_caminho, arquivo_nome, arquivo_mime, arquivo_tamanho, ...values } = parsed.data
+
+  // Arquivo trocado ou removido: o antigo sai do bucket depois de salvar.
+  let arquivoAntigo: string | null = null
+  if (id) {
+    const { data: atual } = await supabase.from('documents').select('arquivo_caminho').eq('id', id).maybeSingle()
+    const antes = (atual?.arquivo_caminho as string | null) ?? null
+    if (antes && antes !== arquivo_caminho) arquivoAntigo = antes
+  }
+
+  // Com arquivo enviado, o item é do tipo "arquivo" e o link fica vazio.
+  // Só link: as colunas de arquivo só entram para limpar um arquivo que
+  // existia (assim salvar link funciona mesmo antes da migração 0017).
+  const payload: Record<string, unknown> = arquivo_caminho
+    ? {
+        ...values,
+        url: null,
+        provider: 'arquivo',
+        arquivo_caminho,
+        arquivo_nome,
+        arquivo_mime,
+        arquivo_tamanho,
+        sort_order: sort_order ?? 0,
+      }
+    : {
+        ...values,
+        provider: values.provider === 'arquivo' ? 'link' : values.provider,
+        ...(arquivoAntigo ? { arquivo_caminho: null, arquivo_nome: null, arquivo_mime: null, arquivo_tamanho: null } : {}),
+        sort_order: sort_order ?? 0,
+      }
 
   const { error } = id
     ? await supabase.from('documents').update(payload).eq('id', id)
@@ -590,8 +619,39 @@ export async function saveDocument(
 
   if (error) return fail(`Erro ao salvar documento: ${error.message}`)
 
+  if (arquivoAntigo) await supabase.storage.from(BUCKET_DOCUMENTOS).remove([arquivoAntigo])
+
   revalidate('/admin/documentos')
   return done(id ? 'Documento atualizado.' : 'Documento adicionado.')
+}
+
+/**
+ * Prepara o envio de um arquivo do Acesso rápido: devolve um endereço de
+ * upload assinado, de uso único, no bucket privado. O navegador manda o
+ * arquivo direto para o Supabase (sem passar pelo limite do servidor).
+ */
+export async function pedirUploadDeDocumento(
+  nome: string,
+  tamanho: number,
+): Promise<{ ok: true; caminho: string; token: string } | { ok: false; message: string }> {
+  const barreira = await exigirAdmin()
+  if (barreira) return { ok: false, message: barreira.message ?? 'Acesso negado.' }
+  if (typeof nome !== 'string' || !nome.trim()) return { ok: false, message: 'Arquivo sem nome.' }
+  if (!Number.isFinite(tamanho) || tamanho <= 0) return { ok: false, message: 'Arquivo vazio.' }
+  if (tamanho > TAMANHO_MAX_DOCUMENTO) return { ok: false, message: 'Arquivo maior que 50 MB.' }
+
+  const supabase = getSupabaseAdminClient()
+  if (!supabase) return { ok: false, message: 'O banco do Hub não está configurado.' }
+
+  const caminho = `docs/${crypto.randomUUID()}-${nomeDeArquivoSeguro(nome)}`
+  const { data, error } = await supabase.storage.from(BUCKET_DOCUMENTOS).createSignedUploadUrl(caminho)
+  if (error || !data) {
+    return {
+      ok: false,
+      message: `Não foi possível preparar o envio: ${error?.message ?? 'sem retorno'}. Confira se o bucket "documentos" existe (migração 0017).`,
+    }
+  }
+  return { ok: true, caminho: data.path, token: data.token }
 }
 
 export async function deleteDocument(
@@ -607,8 +667,13 @@ export async function deleteDocument(
   const supabase = getSupabaseAdminClient()
   if (!supabase) return NO_DB
 
+  const { data: atual } = await supabase.from('documents').select('arquivo_caminho').eq('id', id).maybeSingle()
+
   const { error } = await supabase.from('documents').delete().eq('id', id)
   if (error) return fail(`Erro ao excluir: ${error.message}`)
+
+  // O arquivo enviado sai junto do bucket.
+  if (atual?.arquivo_caminho) await supabase.storage.from(BUCKET_DOCUMENTOS).remove([atual.arquivo_caminho as string])
 
   revalidate('/admin/documentos')
   return done('Documento excluído.')

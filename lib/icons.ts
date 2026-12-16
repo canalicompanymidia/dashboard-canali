@@ -87,13 +87,19 @@ export const PROVIDER_META: Record<string, { label: string; className: string }>
     label: 'Link',
     className: 'border border-border bg-muted text-muted-foreground',
   },
+  arquivo: {
+    label: 'Arquivo',
+    className: 'border border-border bg-muted text-muted-foreground',
+  },
 }
 
 export function getProviderMeta(provider: string | null | undefined) {
   return PROVIDER_META[provider ?? 'link'] ?? PROVIDER_META.link
 }
 
-export const PROVIDER_OPTIONS = Object.entries(PROVIDER_META).map(([value, meta]) => ({
+export const PROVIDER_OPTIONS = Object.entries(PROVIDER_META)
+  .filter(([value]) => value !== 'arquivo')
+  .map(([value, meta]) => ({
   value,
   label: meta.label,
 }))

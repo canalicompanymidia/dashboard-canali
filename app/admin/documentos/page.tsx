@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getDocumentCategories } from '@/lib/data'
 import { getProviderMeta, resolveIcon } from '@/lib/icons'
+import { hrefDoDocumento } from '@/lib/documentos'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,12 +87,12 @@ export default async function AdminDocumentsPage() {
                                     {provider.label}
                                   </span>
                                   <a
-                                    href={document.url}
+                                    href={hrefDoDocumento(document)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="max-w-full truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
                                   >
-                                    {document.url}
+                                    {document.arquivo_caminho ? (document.arquivo_nome ?? 'Arquivo enviado') : document.url}
                                   </a>
                                 </div>
 

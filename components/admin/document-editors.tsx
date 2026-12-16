@@ -5,6 +5,7 @@ import { Plus, Save } from 'lucide-react'
 import { ActionForm, FormFeedback } from '@/components/admin/action-form'
 import { ConfirmDelete } from '@/components/admin/confirm-delete'
 import { Field, FieldGrid } from '@/components/admin/field'
+import { LinkOuArquivo } from '@/components/admin/link-ou-arquivo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -15,7 +16,7 @@ import {
   saveDocumentCategory,
 } from '@/app/admin/actions'
 import { ACCENT_OPTIONS } from '@/lib/accents'
-import { ICON_OPTIONS, PROVIDER_OPTIONS } from '@/lib/icons'
+import { ICON_OPTIONS } from '@/lib/icons'
 import type { DocumentCategory, DocumentItem } from '@/lib/types'
 
 const SELECT_CLASS =
@@ -117,7 +118,7 @@ export function CategoryEditor({ category }: { category?: DocumentCategory }) {
   )
 }
 
-/** Formulário de documento/link. */
+/** Formulário de documento: link ou arquivo enviado. */
 export function DocumentEditor({
   categoryId,
   document,
@@ -148,31 +149,7 @@ export function DocumentEditor({
               />
             </Field>
 
-            <Field label="URL" htmlFor={`doc-url-${uid}`} required>
-              <Input
-                id={`doc-url-${uid}`}
-                name="url"
-                type="url"
-                defaultValue={document?.url ?? ''}
-                placeholder="https://drive.google.com/..."
-                required
-              />
-            </Field>
-
-            <Field label="Origem" htmlFor={`doc-provider-${uid}`}>
-              <select
-                id={`doc-provider-${uid}`}
-                name="provider"
-                defaultValue={document?.provider ?? 'link'}
-                className={SELECT_CLASS}
-              >
-                {PROVIDER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <LinkOuArquivo uid={uid} document={document} limpar={state?.ok ? state : undefined} />
           </FieldGrid>
 
           <FieldGrid columns={3}>

@@ -164,14 +164,21 @@ export type DocumentProvider =
   | 'curseduca'
   | 'notion'
   | 'link'
+  | 'arquivo'
 
 export interface DocumentItem {
   id: string
   category_id: string
   title: string
   description: string | null
-  url: string
+  /** Link externo. Null quando o item é um arquivo enviado. */
+  url: string | null
   provider: DocumentProvider
+  /** Arquivo no bucket privado "documentos" (null quando é só link). */
+  arquivo_caminho: string | null
+  arquivo_nome: string | null
+  arquivo_mime: string | null
+  arquivo_tamanho: number | null
   tags: string[]
   sort_order: number
   created_at: string

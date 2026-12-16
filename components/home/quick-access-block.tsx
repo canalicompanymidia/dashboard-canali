@@ -8,6 +8,7 @@ import { VaultPanel } from '@/components/home/vault-panel'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getAccent } from '@/lib/accents'
+import { hrefDoDocumento, tamanhoLegivel, tipoDoArquivo } from '@/lib/documentos'
 import { getProviderMeta, resolveIcon } from '@/lib/icons'
 import type { CategoryWithDocuments, DocumentItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -154,7 +155,7 @@ function DocumentCard({ document, accent }: { document: DocumentItem; accent: st
   return (
     <li>
       <a
-        href={document.url}
+        href={hrefDoDocumento(document)}
         target="_blank"
         rel="noopener noreferrer"
         className={cn(
@@ -165,7 +166,11 @@ function DocumentCard({ document, accent }: { document: DocumentItem; accent: st
       >
         <div className="flex items-start justify-between gap-2">
           <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', provider.className)}>
-            {provider.label}
+            {document.arquivo_caminho
+              ? [tipoDoArquivo(document.arquivo_mime, document.arquivo_nome), tamanhoLegivel(document.arquivo_tamanho)]
+                  .filter(Boolean)
+                  .join(' · ')
+              : provider.label}
           </span>
           <ExternalLink className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
         </div>
