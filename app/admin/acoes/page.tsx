@@ -1,7 +1,8 @@
-import { Layers, Plus } from 'lucide-react'
+import { Layers } from 'lucide-react'
 
 import { ActionEditor, ActionStatusToggle } from '@/components/admin/action-editor'
 import { Badge } from '@/components/ui/badge'
+import { NovoItem } from '@/components/admin/como-funciona'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getMarketingActions } from '@/lib/data'
 
@@ -38,7 +39,7 @@ export default async function AdminActionsPage() {
         <CardContent className="space-y-3">
           {actions.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-              Nenhuma ação cadastrada. Crie a primeira no formulário abaixo.
+              Nenhuma ação cadastrada ainda.
             </p>
           ) : (
             actions.map((action) => (
@@ -74,13 +75,9 @@ export default async function AdminActionsPage() {
             ))
           )}
 
-          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4">
-            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-              <Plus className="size-4" />
-              Nova ação
-            </h3>
+          <NovoItem titulo="Nova ação">
             <ActionEditor />
-          </div>
+          </NovoItem>
         </CardContent>
       </Card>
     </div>

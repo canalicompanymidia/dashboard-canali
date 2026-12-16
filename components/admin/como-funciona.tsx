@@ -1,4 +1,4 @@
-import { ChevronDown, Info } from 'lucide-react'
+import { ChevronDown, Info, Plus } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
@@ -23,6 +23,22 @@ export function ComoFunciona({
         <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-1.5 border-t border-border px-3 py-3 leading-relaxed">{children}</div>
+    </details>
+  )
+}
+
+/**
+ * Formulário de "novo item" escondido atrás de um botão: a página mostra
+ * a lista primeiro, e os campos só aparecem quando a pessoa pede.
+ */
+export function NovoItem({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-lg border border-dashed border-border open:bg-muted/30">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-4 py-3 text-sm font-semibold select-none hover:bg-accent/40 [&::-webkit-details-marker]:hidden">
+        <Plus className="size-4 transition-transform group-open:rotate-45" />
+        {titulo}
+      </summary>
+      <div className="border-t border-border p-4">{children}</div>
     </details>
   )
 }

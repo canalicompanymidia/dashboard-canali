@@ -1,9 +1,9 @@
-import { Plus, Target, TrendingUp } from 'lucide-react'
+import { Target, TrendingUp } from 'lucide-react'
 
 import { GoalForm } from '@/components/admin/goal-form'
 import { MonthlyFinancialsTable } from '@/components/admin/monthly-financials-table'
 import { Badge } from '@/components/ui/badge'
-import { ComoFunciona } from '@/components/admin/como-funciona'
+import { ComoFunciona, NovoItem } from '@/components/admin/como-funciona'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getBusinessDateParts } from '@/lib/calculations'
 import {
@@ -48,7 +48,7 @@ export default async function AdminGoalsPage() {
         <CardContent className="space-y-4">
           {goals.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-              Nenhuma meta cadastrada para {year}. Crie a primeira no formulário abaixo.
+              Nenhuma meta cadastrada para {year}.
             </p>
           ) : (
             goals.map((goal) => (
@@ -68,13 +68,9 @@ export default async function AdminGoalsPage() {
             ))
           )}
 
-          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4">
-            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-              <Plus className="size-4" />
-              Nova meta
-            </h3>
+          <NovoItem titulo="Nova meta">
             <GoalForm defaultYear={year} />
-          </div>
+          </NovoItem>
         </CardContent>
       </Card>
 

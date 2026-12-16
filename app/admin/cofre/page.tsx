@@ -1,4 +1,4 @@
-import { AlertTriangle, KeyRound, Lock, Plus, ShieldCheck, UserCog } from 'lucide-react'
+import { AlertTriangle, KeyRound, Lock, ShieldCheck, UserCog } from 'lucide-react'
 
 import {
   CredentialEditor,
@@ -9,6 +9,7 @@ import {
   VaultUnlockGate,
 } from '@/components/admin/vault-admin'
 import { Badge } from '@/components/ui/badge'
+import { ComoFunciona, NovoItem } from '@/components/admin/como-funciona'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { isVaultEncryptionConfigured } from '@/lib/crypto'
 import {
@@ -145,8 +146,7 @@ export default async function AdminVaultPage() {
                 Credenciais do cofre
               </CardTitle>
               <CardDescription>
-                As senhas são cifradas com AES-256-GCM antes de ir para o banco e nunca aparecem
-                nesta tela.
+                Guardadas cifradas; a senha nunca aparece aqui.
               </CardDescription>
             </div>
 
@@ -173,7 +173,7 @@ export default async function AdminVaultPage() {
 
           {credentials.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-              Nenhuma credencial cadastrada. Adicione a primeira no formulário abaixo.
+              Nenhuma credencial cadastrada ainda.
             </p>
           ) : (
             [...byCategory.entries()].map(([category, items]) => (
@@ -226,13 +226,9 @@ export default async function AdminVaultPage() {
             ))
           )}
 
-          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4">
-            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-              <Plus className="size-4" />
-              Nova credencial
-            </h3>
+          <NovoItem titulo="Nova credencial">
             <CredentialEditor subcategorias={subcategorias} />
-          </div>
+          </NovoItem>
         </CardContent>
       </Card>
 
@@ -246,8 +242,7 @@ export default async function AdminVaultPage() {
                 Gestão de Acessos do Cofre
               </CardTitle>
               <CardDescription>
-                Cada colaborador entra na Home com o próprio nome e um PIN de 4 dígitos, e vê
-                apenas as subcategorias liberadas aqui.
+                Cada pessoa abre o cofre com um PIN e vê só o que for liberado.
               </CardDescription>
             </div>
             <Badge variant="muted">{perfis.length} perfil(is)</Badge>
@@ -255,12 +250,14 @@ export default async function AdminVaultPage() {
         </CardHeader>
 
         <CardContent className="space-y-3">
-          <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+          <ComoFunciona titulo="Segurança do PIN">
+            <p>
             Um PIN de 4 dígitos tem 10.000 combinações. Para que isso não seja frágil, o cofre
             bloqueia o perfil por 15 minutos após 5 erros seguidos — e você pode liberar antes
             pelo botão <strong className="text-foreground">Desbloquear</strong>. Trocar o PIN
             também destrava.
-          </p>
+            </p>
+          </ComoFunciona>
 
           {perfis.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
@@ -317,13 +314,9 @@ export default async function AdminVaultPage() {
             </ul>
           )}
 
-          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4">
-            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-              <Plus className="size-4" />
-              Novo colaborador
-            </h3>
+          <NovoItem titulo="Novo colaborador">
             <PerfilEditor subcategorias={subcategorias} />
-          </div>
+          </NovoItem>
         </CardContent>
       </Card>
 
@@ -335,7 +328,7 @@ export default async function AdminVaultPage() {
             Senha Mestre
           </CardTitle>
           <CardDescription>
-            Trocar a Senha Mestre não afeta as credenciais já cifradas — são chaves independentes.
+            Trocar a senha não afeta as credenciais guardadas.
           </CardDescription>
         </CardHeader>
         <CardContent>

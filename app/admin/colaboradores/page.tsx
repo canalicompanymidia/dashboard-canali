@@ -1,10 +1,11 @@
-import { ShieldCheck, Users } from 'lucide-react'
+import { Users } from 'lucide-react'
 
 import {
   ColaboradoresAdmin,
   type ColaboradorRow,
 } from '@/components/admin/colaboradores-admin'
 import { Badge } from '@/components/ui/badge'
+import { ComoFunciona } from '@/components/admin/como-funciona'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireAdmin } from '@/lib/auth'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
@@ -54,9 +55,7 @@ export default async function AdminColaboradoresPage() {
         </CardHeader>
 
         <CardContent className="space-y-4">
-          <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-            <div className="space-y-1">
+          <ComoFunciona>
               <p>
                 <strong className="text-foreground">Adicione o e-mail e clique em Enviar
                 convite.</strong> A pessoa recebe um link para criar a{' '}
@@ -74,8 +73,7 @@ export default async function AdminColaboradoresPage() {
                 Esta lista é a mesma que o banco de dados consulta. Quem não está aqui não lê nada,
                 nem pelo Hub nem por fora dele.
               </p>
-            </div>
-          </div>
+          </ComoFunciona>
 
           <ColaboradoresAdmin colaboradores={colaboradores} emailAtual={admin.email} />
         </CardContent>
