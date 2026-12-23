@@ -516,7 +516,10 @@ function abrirForm(r){
   $('#form-titulo').textContent = editandoId ? 'Editar webinário' : 'Registrar webinário';
   campos.funil.value = r.funil || (FUNIS[aba] ? aba : 'sellerup');
   campos.data.value = r.data || proximaData(campos.funil.value);
-  formEl.querySelector(`input[name=status][value="${r.status || 'realizado'}"]`).checked = true;
+  /* Live que já passou e ainda está como agendada: abre direto em
+     "Realizado", com os campos à mostra, porque é para preencher. */
+  const statusInicial = r.status === 'pendente' && r.data && r.data <= hojeISO() ? 'realizado' : (r.status || 'realizado');
+  formEl.querySelector(`input[name=status][value="${statusInicial}"]`).checked = true;
   campos.plataforma.value = r.plataforma || '';
   for (const k of [...NUMERICOS, ...DECIMAIS]) campos[k].value = r[k] == null ? '' : r[k];
   campos.ytId.value = ytUrl(r.ytId);
