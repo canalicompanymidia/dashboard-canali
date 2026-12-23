@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowUpRight, ListChecks, LogOut } from 'lucide-react'
+import { ArrowUpRight, ListChecks, LogOut, Video } from 'lucide-react'
 
 import { AnnualGoalsBlock } from '@/components/home/annual-goals-block'
 import { MarketingActionsBlock } from '@/components/home/marketing-actions-block'
@@ -112,18 +112,14 @@ function PageIntro({ year, colaborador }: { year: number; colaborador: Colaborad
           Automações
           <ArrowUpRight className="size-3.5" />
         </a>
-        {/* Painel de Webinários: artifact do claude.ai com o acompanhamento
-            semanal dos funis Loja Pronta, SellerUp e High Ticket. Também
-            abre fora do Hub, por isso leva a mesma seta. */}
-        <a
-          href="https://claude.ai/artifact/HdBUfbgViBGp6FvwoJmte7"
-          target="_blank"
-          rel="noopener noreferrer"
+        {/* Painel de Webinários: página própria do Hub (/webinarios). */}
+        <Link
+          href="/webinarios"
           className="flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 font-medium pointer-coarse:py-2.5 transition-colors hover:bg-accent"
         >
+          <Video className="size-3.5" />
           Webinários
-          <ArrowUpRight className="size-3.5" />
-        </a>
+        </Link>
 
         <span className="rounded-md border border-border bg-card px-3 py-1.5 font-medium pointer-coarse:py-2.5 tabular">
           {year}
