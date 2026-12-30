@@ -15,7 +15,7 @@ import { NextResponse, type NextRequest } from 'next/server'
  */
 
 /** Rotas que não podem exigir sessão, e por quê. */
-const PUBLICAS = ['/prevcamp', 
+const PUBLICAS = [
   '/login', //         a própria tela de login
   '/auth', //          callback do link mágico e logout
   '/sem-acesso', //    explica a quem logou mas não está na lista
