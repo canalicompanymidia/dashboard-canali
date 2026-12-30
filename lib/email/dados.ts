@@ -120,3 +120,32 @@ export async function getContato(id: number): Promise<ContatoCompleto | null> {
     tags: ((t.data ?? []) as unknown as T[]).flatMap((x) => (x.em_tags ? [x.em_tags] : [])).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
   }
 }
+
+export type SegmentoResumo = { id: number; nome: string; contatos: number | null; contado_em: string | null; atualizado_em: string }
+export async function getSegmentos(): Promise<SegmentoResumo[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const { data } = await db.from('em_segmentos').select('id,nome,contatos,contado_em,atualizado_em').order('nome')
+  return (data ?? []) as SegmentoResumo[]
+}
+
+export async function getSegmento(id: number): Promise<(SegmentoResumo & { definicao: unknown }) | null> {
+  const db = getSupabaseAdminClient()
+  if (!db) return null
+  const { data } = await db.from('em_segmentos').select('id,nome,definicao,contatos,contado_em,atualizado_em').eq('id', id).maybeSingle()
+  return (data as (SegmentoResumo & { definicao: unknown }) | null) ?? null
+}
+
+/** Conta e lista quem está no segmento agora; guarda a contagem para a lista de segmentos. */
+export async function getContatosDoSegmento(id: number, definicao: unknown, pagina: number): Promise<{ linhas: ContatoLinha[]; total: number | null }> {
+  const db = getSupabaseAdminClient()
+  if (!db) return { linhas: [], total: null }
+  const [n, l] = await Promise.all([
+    db.rpc('em_segmento_contar', { def: definicao }),
+    db.rpc('em_segmento_contatos', { def: definicao, p_limite: POR_PAGINA, p_pular: (Math.max(1, pagina) - 1) * POR_PAGINA }),
+  ])
+  if (n.error || l.error) return { linhas: [], total: null }
+  const total = Number(n.data)
+  await db.from('em_segmentos').update({ contatos: total, contado_em: new Date().toISOString() }).eq('id', id)
+  return { linhas: (l.data ?? []) as ContatoLinha[], total }
+}

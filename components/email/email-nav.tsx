@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 
 // Mesma ordem e os mesmos nomes do menu que a equipe já usa.
 const GRUPOS: { titulo?: string; itens: { href: string; rotulo: string }[] }[] = [
-  { itens: [{ href: '/email/contatos', rotulo: 'Contatos' }, { href: '/email/listas', rotulo: 'Listas' }] },
+  { itens: [{ href: '/email/contatos', rotulo: 'Contatos' }, { href: '/email/listas', rotulo: 'Listas' }, { href: '/email/segmentos', rotulo: 'Segmentos' }] },
   { titulo: 'Gerenciar', itens: [{ href: '/email/tags', rotulo: 'Tags' }, { href: '/email/campos', rotulo: 'Campos' }] },
 ]
 

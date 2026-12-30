@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { getColaborador, type Colaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
 import { ESTADO_INICIAL, gravarEstado, lerEstado } from '@/lib/email/importar-ac'
+import { normalizar } from '@/lib/email/segmento-tipos'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
 export type Resposta = { ok: true; id?: number; n?: number } | { ok: false; erro: string }
@@ -231,5 +232,55 @@ export async function excluirCampo(id: number): Promise<Resposta> {
   const { error } = await s.db.from('em_campos').delete().eq('id', id)
   if (error) return falha('Não foi possível excluir.')
   revalidatePath('/email/campos')
+  return { ok: true }
+}
+
+/* ---------- segmentos ---------- */
+
+export async function contarSegmento(definicao: unknown): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const r = normalizar(definicao)
+  if ('erro' in r) return falha(r.erro)
+  const { data, error } = await s.db.rpc('em_segmento_contar', { def: r.def })
+  if (error) return falha('Não foi possível calcular. Revise as condições.')
+  return { ok: true, n: Number(data) }
+}
+
+export async function salvarSegmento(id: number | null, nomeBruto: string, definicao: unknown): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(nomeBruto, 120)
+  if (!nome) return falha('Dê um nome ao segmento.')
+  const r = normalizar(definicao)
+  if ('erro' in r) return falha(r.erro)
+  // Um segmento não pode depender dele mesmo.
+  if (id != null && r.def.grupos.some((g) => g.cond.some((c) => c.tipo === 'segmento' && c.id === id))) return falha('Um segmento não pode usar ele mesmo como condição.')
+  const conta = await s.db.rpc('em_segmento_contar', { def: r.def })
+  if (conta.error) return falha('Não foi possível calcular. Revise as condições.')
+  const linha = { nome, definicao: r.def, contatos: Number(conta.data), contado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() }
+  if (id == null) {
+    const { data, error } = await s.db.from('em_segmentos').insert(linha).select('id').single()
+    if (error) return falha('Não foi possível salvar.')
+    revalidatePath('/email/segmentos')
+    return { ok: true, id: data.id as number, n: linha.contatos }
+  }
+  const { error } = await s.db.from('em_segmentos').update(linha).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  revalidatePath('/email/segmentos')
+  revalidatePath(`/email/segmentos/${id}`)
+  return { ok: true, id, n: linha.contatos }
+}
+
+export async function excluirSegmento(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data: usados } = await s.db.from('em_segmentos').select('nome,definicao').neq('id', id)
+  const dependente = (usados ?? []).find((o) => JSON.stringify(o.definicao).includes(`"tipo":"segmento"`) &&
+    ((o.definicao as { grupos?: { cond?: { tipo: string; id?: number }[] }[] }).grupos ?? []).some((g) => (g.cond ?? []).some((c) => c.tipo === 'segmento' && c.id === id)))
+  if (dependente) return falha(`O segmento "${dependente.nome}" usa este como condição. Altere-o antes.`)
+  const { error } = await s.db.from('em_segmentos').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/segmentos')
   return { ok: true }
 }
