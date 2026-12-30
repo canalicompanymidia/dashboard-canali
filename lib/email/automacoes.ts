@@ -2,7 +2,7 @@ import 'server-only'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { indexar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
+import { achatar, indexar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
 import { enviadosHoje, enviarUm, lerConfigEnvio, montar, type CampoVar } from '@/lib/email/envio'
 import { entregarWebhooks, urlSegura } from '@/lib/email/webhooks'
 
@@ -77,11 +77,23 @@ export async function rodarAutomacoes(db: SupabaseClient, prazoMs: number): Prom
     for (const e of eventos ?? []) {
       if (e.tipo.startsWith('wh_')) { await entregarWebhooks(db, e, ganchos ?? []); continue }
       for (const a of automacoes.values()) {
-        const g = a.gatilhos.find((x) => x.tipo === e.tipo && (x.alvo === e.alvo || (x.tipo === 'lista' && x.alvo === 0)))
+        const g = a.gatilhos.find((x) => x.tipo === e.tipo && (x.alvo === e.alvo || x.alvo === 0))
         if (g && (await criarExecucao(db, a, e.contato_id, g))) entradas++
       }
     }
     if (eventos?.length) await db.from('em_eventos').delete().lte('id', eventos[eventos.length - 1].id)
+
+    // Objetivos: quem está antes de um objetivo e atingiu as condições pula para depois dele.
+    for (const a of automacoes.values()) {
+      const planos = achatar(a.passos)
+      const mapa = planos.some((p) => p.tipo === 'objetivo') ? indexar(a.passos) : null
+      if (!mapa) continue
+      for (const [i, p] of planos.entries()) {
+        if (p.tipo !== 'objetivo' || !p.condicoes?.grupos.some((g) => g.cond.length)) continue
+        // null no destino = o objetivo é o último passo; o contato conclui na próxima passada.
+        await db.rpc('em_objetivo_aplicar', { p_automacao: a.id, p_objetivo: p.id, p_antes: planos.slice(0, i + 1).map((x) => x.id), p_destino: mapa.get(p.id)?.prox ?? null, def: p.condicoes })
+      }
+    }
 
     // 2. Execuções vencidas.
     const { data: campos } = await db.from('em_campos').select('id,variavel')
@@ -235,6 +247,8 @@ async function andar(db: SupabaseClient, a: Automacao, x: Execucao, c: Contato, 
         break
       }
       case 'ir_para': registrar(p.id, 'feito'); atual = p.destino ?? null; break
+      // Chegou andando: segue em frente. (Quem atinge as condições antes pula para cá pelo motor.)
+      case 'objetivo': registrar(p.id, 'passou'); atual = no.prox; break
       default: registrar(p.id, 'fim'); fim = { status: 'concluida' }
     }
     if (!proxima && !fim && !atual) fim = { status: 'concluida' }

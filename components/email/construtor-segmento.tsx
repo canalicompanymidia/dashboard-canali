@@ -9,7 +9,7 @@ import { useAvisoDeSaida } from '@/components/email/escolha'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
-  CAMPOS_FIXOS, CONDICOES, MODOS_ACAO, MODOS_LISTA, MODOS_SEGMENTO, MODOS_TAG, OPS_CAMPO, OPS_DATA,
+  CAMPOS_FIXOS, CONDICOES, MODOS_ACAO, MODOS_EMAIL, MODOS_LISTA, MODOS_SEGMENTO, MODOS_TAG, OPS_CAMPO, OPS_DATA,
   condPadrao, emDias, type Cond, type Definicao,
 } from '@/lib/email/segmento-tipos'
 
@@ -70,7 +70,9 @@ export function SeletorTags({ tags, ids, aoMudar, nome = 'tag' }: { tags: Item[]
   )
 }
 
-function LinhaCond(p: { c: Cond; mudar: (c: Cond) => void; remover: () => void; tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[] }) {
+export type Opcoes = { tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[]; emails?: { id: string; nome: string }[] }
+
+function LinhaCond(p: { c: Cond; mudar: (c: Cond) => void; remover: () => void } & Opcoes) {
   const { c, mudar } = p
   const opLista = (i: Item[]): Opcao[] => i.map((x) => ({ valor: String(x.id), rotulo: x.nome }))
   const dataOuDias = (
@@ -90,7 +92,7 @@ function LinhaCond(p: { c: Cond; mudar: (c: Cond) => void; remover: () => void; 
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Sel rotulo="Condição" valor={c.tipo} opcoes={CONDICOES.map((k) => ({ valor: k.tipo, rotulo: k.rotulo }))} aoMudar={(t) => mudar(condPadrao(t))} className="w-full sm:w-52" />
+      <Sel rotulo="Condição" valor={c.tipo} opcoes={CONDICOES.filter((k) => k.tipo !== 'email' || p.emails?.length || c.tipo === 'email').map((k) => ({ valor: k.tipo, rotulo: k.rotulo }))} aoMudar={(t) => mudar(condPadrao(t))} className="w-full sm:w-52" />
       {c.tipo === 'tag' ? (
         <>
           <Sel rotulo="Operador" valor={c.modo ?? ''} opcoes={MODOS_TAG} aoMudar={(modo) => mudar({ ...c, modo })} />
@@ -126,6 +128,11 @@ function LinhaCond(p: { c: Cond; mudar: (c: Cond) => void; remover: () => void; 
               <input type="number" min={1} aria-label="Dias" value={c.dias ?? ''} onChange={(e) => mudar({ ...c, dias: e.target.value ? Number(e.target.value) : undefined })} className={`${entrada} w-20`} /> dias
             </span>
           ) : null}
+        </>
+      ) : c.tipo === 'email' ? (
+        <>
+          <Sel rotulo="Operador" valor={c.modo ?? 'abriu'} opcoes={MODOS_EMAIL} aoMudar={(modo) => mudar({ ...c, modo })} />
+          <Sel rotulo="E-mail" valor={c.origem ?? ''} vazio="Escolha o e-mail" opcoes={[...(p.emails ?? []).map((e) => ({ valor: e.id, rotulo: e.nome })), ...(c.origem && !(p.emails ?? []).some((e) => e.id === c.origem) ? [{ valor: c.origem, rotulo: 'E-mail de outra automação' }] : [])]} aoMudar={(origem) => mudar({ ...c, origem })} className="flex-1 basis-40" />
         </>
       ) : c.tipo === 'dia_semana' ? (
         <>
@@ -164,10 +171,9 @@ function Conector({ op, trocar }: { op: 'e' | 'ou'; trocar: () => void }) {
   )
 }
 
-export type Opcoes = { tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[] }
 
 /** As condições em si (grupos, E | OU), sem nome nem botões: usado nos segmentos e nas automações. */
-export function EditorCondicoes({ def, aoMudar, tags, listas, campos, segmentos }: { def: Definicao; aoMudar: (d: Definicao) => void } & Opcoes) {
+export function EditorCondicoes({ def, aoMudar, tags, listas, campos, segmentos, emails }: { def: Definicao; aoMudar: (d: Definicao) => void } & Opcoes) {
   const mudarGrupo = (gi: number, f: (c: Cond[]) => Cond[]) => aoMudar({ ...def, grupos: def.grupos.map((g, i) => (i === gi ? { ...g, cond: f(g.cond) } : g)) })
   const trocarOp = (gi: number) => aoMudar({ ...def, grupos: def.grupos.map((g, i) => (i === gi ? { ...g, op: g.op === 'ou' ? 'e' : 'ou' } : g)) })
   return (
@@ -179,7 +185,7 @@ export function EditorCondicoes({ def, aoMudar, tags, listas, campos, segmentos 
             {g.cond.map((c, ci) => (
               <div key={ci} className="space-y-2">
                 {ci > 0 ? <Conector op={g.op} trocar={() => trocarOp(gi)} /> : null}
-                <LinhaCond c={c} tags={tags} listas={listas} campos={campos} segmentos={segmentos}
+                <LinhaCond c={c} tags={tags} listas={listas} campos={campos} segmentos={segmentos} emails={emails}
                   mudar={(n) => mudarGrupo(gi, (cs) => cs.map((x, i) => (i === ci ? n : x)))}
                   remover={() => mudarGrupo(gi, (cs) => cs.filter((_, i) => i !== ci))} />
               </div>
@@ -200,7 +206,7 @@ export function EditorCondicoes({ def, aoMudar, tags, listas, campos, segmentos 
   )
 }
 
-export function ConstrutorSegmento(props: { id: number | null; nome: string; definicao: Definicao; tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[] }) {
+export function ConstrutorSegmento(props: { id: number | null; nome: string; definicao: Definicao } & Opcoes) {
   const router = useRouter()
   const [nome, setNome] = useState(props.nome)
   const [def, setDefBruto] = useState<Definicao>(props.definicao)
@@ -229,7 +235,7 @@ export function ConstrutorSegmento(props: { id: number | null; nome: string; def
     <div className="space-y-3">
       <input value={nome} onChange={(e) => { setNome(e.target.value); setSujo(true) }} placeholder="Nome do segmento" aria-label="Nome do segmento" className={`${entrada} w-full max-w-md font-medium`} />
 
-      <EditorCondicoes def={def} aoMudar={setDef} tags={props.tags} listas={props.listas} campos={props.campos} segmentos={props.segmentos} />
+      <EditorCondicoes def={def} aoMudar={setDef} tags={props.tags} listas={props.listas} campos={props.campos} segmentos={props.segmentos} emails={props.emails} />
 
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         <Button type="button" disabled={pendente} onClick={() => rodar(true)}>{pendente ? 'Calculando…' : 'Salvar'}</Button>

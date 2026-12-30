@@ -5,7 +5,8 @@ import { normalizarBlocos, blocosParaHtml, type Bloco } from '@/lib/email/blocos
 import { normalizar as normalizarCondicoes, type Definicao } from '@/lib/email/segmento-tipos'
 
 export type Gatilho = {
-  tipo: 'tag' | 'lista' | 'campo'
+  /** abriu e clicou valem para qualquer e-mail enviado pelo Hub (alvo 0). */
+  tipo: 'tag' | 'lista' | 'campo' | 'abriu' | 'clicou'
   alvo: number
   /** uma = cada contato entra uma vez só; varias = entra de novo a cada evento. */
   vezes: 'uma' | 'varias'
@@ -15,7 +16,7 @@ export type Gatilho = {
 
 export type Passo = {
   id: string
-  tipo: 'email' | 'esperar' | 'se' | 'tag_add' | 'tag_rem' | 'lista_add' | 'lista_rem' | 'campo' | 'webhook' | 'iniciar' | 'encerrar_outra' | 'ir_para' | 'fim'
+  tipo: 'email' | 'esperar' | 'se' | 'tag_add' | 'tag_rem' | 'lista_add' | 'lista_rem' | 'campo' | 'webhook' | 'iniciar' | 'encerrar_outra' | 'ir_para' | 'fim' | 'objetivo'
   // email
   assunto?: string
   pre_cabecalho?: string
@@ -51,6 +52,7 @@ export const TIPOS_DE_PASSO: { tipo: Passo['tipo']; rotulo: string; grupo: strin
   { tipo: 'email', rotulo: 'Enviar um e-mail', grupo: 'Envio' },
   { tipo: 'esperar', rotulo: 'Aguarde', grupo: 'Condições e fluxo' },
   { tipo: 'se', rotulo: 'Ramificar (Se/Senão)', grupo: 'Condições e fluxo' },
+  { tipo: 'objetivo', rotulo: 'Objetivo', grupo: 'Condições e fluxo' },
   { tipo: 'ir_para', rotulo: 'Vá para', grupo: 'Condições e fluxo' },
   { tipo: 'iniciar', rotulo: 'Inicie uma automação', grupo: 'Condições e fluxo' },
   { tipo: 'encerrar_outra', rotulo: 'Finalize outra automação', grupo: 'Condições e fluxo' },
@@ -72,6 +74,7 @@ export function passoPadrao(tipo: Passo['tipo']): Passo {
     case 'email': return { id, tipo, assunto: '', pre_cabecalho: '', remetente_nome: 'Cassio Canali', remetente_email: 'contato@cassiocanali.com.br', html: '', blocos: [{ tipo: 'texto', html: 'Olá, %FIRSTNAME%!', alinhamento: 'left', tamanho: 16 }] }
     case 'esperar': return { id, tipo, modo: 'tempo', valor: 1, unidade: 'dias' }
     case 'se': return { id, tipo, condicoes: { op: 'e', grupos: [{ op: 'e', cond: [] }] }, sim: [], nao: [] }
+    case 'objetivo': return { id, tipo, texto: '', condicoes: { op: 'e', grupos: [{ op: 'e', cond: [] }] } }
     default: return { id, tipo }
   }
 }
@@ -100,8 +103,8 @@ export function normalizarGatilhos(bruto: unknown): { gatilhos: Gatilho[] } | { 
   const gatilhos: Gatilho[] = []
   for (const g of bruto.slice(0, 20) as Partial<Gatilho>[]) {
     // Lista com alvo 0 = qualquer lista.
-    const alvo = g?.tipo === 'lista' && !g.alvo ? 0 : inteiro(g?.alvo)
-    if (!g || !['tag', 'lista', 'campo'].includes(g.tipo as string) || alvo == null) return { erro: 'Complete o gatilho: escolha a tag, a lista ou o campo.' }
+    const alvo = g?.tipo === 'abriu' || g?.tipo === 'clicou' || (g?.tipo === 'lista' && !g.alvo) ? 0 : inteiro(g?.alvo)
+    if (!g || !['tag', 'lista', 'campo', 'abriu', 'clicou'].includes(g.tipo as string) || alvo == null) return { erro: 'Complete o gatilho: escolha a tag, a lista ou o campo.' }
     let segmento: Definicao | null = null
     if (g.segmento && g.segmento.grupos?.some((x) => x.cond?.length)) {
       const r = normalizarCondicoes(g.segmento)
@@ -173,6 +176,12 @@ export function normalizarPassos(bruto: unknown, nivel = 0, vistos = new Set<str
         const alvo = inteiro(p.alvo)
         if (!alvo) return falta('escolha o campo.')
         passos.push({ id, tipo: 'campo', alvo, texto: txt(p.texto, 5000) })
+        break
+      }
+      case 'objetivo': {
+        const r = normalizarCondicoes(p.condicoes)
+        if ('erro' in r) return falta(r.erro)
+        passos.push({ id, tipo: 'objetivo', texto: txt(p.texto, 160), condicoes: r.def })
         break
       }
       case 'webhook': {

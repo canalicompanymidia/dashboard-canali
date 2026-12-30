@@ -19,6 +19,8 @@ type SegAc = { segment_conditions?: CondAc[]; segment_condition_groups?: { opera
 type Mapas = {
   tagPorAc: Map<string, number>; tagPorNome: Map<string, number>; listaPorAc: Map<string, number>; campoPorAc: Map<string, number>
   autoPorAc: Map<string, number>; segmentos: Map<string, SegAc>
+  /** Mensagem ou campanha da ActiveCampaign → passo de e-mail no Hub ("b<id do bloco>"). */
+  passoPorMensagem: Map<string, string>; passoPorCampanha: Map<string, string>
 }
 
 const obj = (p: unknown): Record<string, unknown> => (p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {})
@@ -45,6 +47,17 @@ function umaCond(k: CondAc, m: Mapas): Cond | string {
   if (k.object_type === 'subscriber' && f.geo_tz_dayofweek && k.fields.every((x) => ['geo_tz_dayofweek', 'timezone'].includes(x.name)) && ['=', '!=', 'is in any', 'none'].includes(f.geo_tz_dayofweek.operator)) {
     const semana = lista(f.geo_tz_dayofweek.value).map((d) => Number(d) - 1).filter((d) => d >= 0 && d <= 6)
     if (semana.length) return { tipo: 'dia_semana', modo: ['!=', 'none'].includes(f.geo_tz_dayofweek.operator) ? 'nao_e' : 'e', semana }
+  }
+  // "Clicou no e-mail X": X é um e-mail de automação, que no Hub é um passo.
+  if (k.object_type === 'click' && f.messageId && ['=', '!='].includes(f.messageId.operator) && !f.linkId) {
+    const passo = m.passoPorMensagem.get(String(f.messageId.value))
+    if (passo) return { tipo: 'email', modo: f.messageId.operator === '=' ? 'clicou' : 'nao_clicou', origem: `p:${passo}` }
+    return 'clicou em um e-mail que não é de automação'
+  }
+  if (k.object_type === 'link_clicked' && f.campaignid && ['=', '!='].includes(f.campaignid.operator)) {
+    const passo = m.passoPorCampanha.get(String(f.campaignid.value))
+    if (passo) return { tipo: 'email', modo: f.campaignid.operator === '=' ? 'clicou' : 'nao_clicou', origem: `p:${passo}` }
+    return 'clicou em uma campanha que não é de automação'
   }
   return NOMES_COND[k.object_type] ?? `condição "${k.object_type}"`
 }
@@ -175,7 +188,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
           break
         }
         case 'goto': varios([{ id, tipo: 'ir_para', destino: `b${String(p.goto)}` }]); break
-        case 'goal': pend.push(`Objetivo "${String(p.name ?? '')}": o Hub não tem objetivos; o passo foi deixado de fora.`); break
+        case 'goal': varios([{ id, tipo: 'objetivo', texto: String(p.name ?? '').slice(0, 160), condicoes: condicoes(p.segmentid, m, pend, `Objetivo "${String(p.name ?? '')}"`) }]); break
         case 'layer': pend.push(`Ação de integração "${String(p.title ?? '')}": refazer no Hub (integrações).`); break
         default: pend.push(`Bloco "${b.type}" não tem equivalente no Hub e foi deixado de fora.`)
       }
@@ -194,7 +207,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
     conferir(x.sim ?? []); conferir(x.nao ?? [])
   })
   conferir(passos)
-  const orfaos = vivos.filter((b) => !['start', 'else'].includes(b.type) && !convertidos.has(b.id) && !['goal', 'layer', 'split', 'splitgroup'].includes(b.type)).length
+  const orfaos = vivos.filter((b) => !['start', 'else'].includes(b.type) && !convertidos.has(b.id) && !['layer', 'split', 'splitgroup'].includes(b.type)).length
   if (orfaos && !pend.length) pend.push(`${orfaos} bloco(s) não entraram no fluxo convertido.`)
 
   const gatilhos: Gatilho[] = []
@@ -217,6 +230,14 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
       const alvo = m.campoPorAc.get(String(p.field))
       if (alvo) gatilhos.push({ tipo: 'campo', alvo, vezes, segmento: comSeg })
       else pend.push('Gatilho "Campo é alterado": o campo não existe no Hub.')
+    } else if (g.type === 'read' || g.type === 'click') {
+      gatilhos.push({ tipo: g.type === 'read' ? 'abriu' : 'clicou', alvo: 0, vezes, segmento: comSeg })
+    } else if (g.type === 'layer') {
+      // Integração com Google Sheets: na prática o contato entra por uma tag que a planilha aplica.
+      const tag = String(obj(p.resource).tagname ?? '')
+      const alvo = m.tagPorNome.get(tag.trim().toLowerCase())
+      if (alvo) { gatilhos.push({ tipo: 'tag', alvo, vezes, segmento: comSeg }); pend.push(`Gatilho do Google Sheets: virou "Tag é adicionada" (${tag}). Crie a planilha em Integrações aplicando essa tag.`) }
+      else pend.push(`Gatilho do Google Sheets (${tag || 'sem tag'}): a tag não existe no Hub.`)
     } else if (g.type !== 'none') pend.push(`Gatilho por ${NOMES[g.type] ?? g.type}: não existe no Hub.`)
   }
   return { gatilhos, passos, pend: [...new Set(pend)] }
@@ -224,7 +245,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
 
 export type EstadoConversao = { versao: number; cursor: number; convertidas: number; com_pendencia: number; puladas: number; erro: string | null; terminou_em: string | null }
 /** Aumente para o cron refazer a conversão do zero. */
-export const VERSAO_DO_CONVERSOR = 2
+export const VERSAO_DO_CONVERSOR = 3
 
 export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): Promise<EstadoConversao | null> {
   const inicio = Date.now()
@@ -265,6 +286,19 @@ export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): 
       for (const x of (data ?? []) as { id: number; ac_id: number; status: string }[]) noHub.set(String(x.ac_id), x)
     }
 
+    // Campanha e mensagem de cada e-mail de automação → o passo que o envia.
+    const passoPorCampanha = new Map<string, string>()
+    const { data: todosBlocos } = await db.from('em_ac_bruto').select('dados').eq('tipo', 'blocos')
+    for (const l of todosBlocos ?? []) for (const b of ((l.dados as { automationBlocks?: Bloco[] }).automationBlocks ?? [])) {
+      if (b.type === 'send' && (b.deleted ?? '0') === '0' && obj(b.params).campaignid) passoPorCampanha.set(String(obj(b.params).campaignid), `b${b.id}`)
+    }
+    const passoPorMensagem = new Map<string, string>()
+    const { data: vinculos } = await db.from('em_ac_bruto').select('ac_id,vinculo:dados->vinculo').eq('tipo', 'campanha').limit(5000)
+    for (const v of (vinculos ?? []) as unknown as { ac_id: string; vinculo: { campaignMessages?: { messageid?: string; message?: string }[] } | null }[]) {
+      const passo = passoPorCampanha.get(v.ac_id)
+      if (passo) for (const cm of v.vinculo?.campaignMessages ?? []) { const mid = cm.messageid ?? cm.message; if (mid) passoPorMensagem.set(String(mid), passo) }
+    }
+
     const { data: segs } = await db.from('em_ac_bruto').select('ac_id,dados').eq('tipo', 'segmento').limit(5000)
     const m: Mapas = {
       tagPorAc: new Map(tags.filter((t) => t.ac_id != null).map((t) => [String(t.ac_id), t.id])),
@@ -272,6 +306,7 @@ export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): 
       listaPorAc: new Map(listas.filter((l) => l.ac_id != null).map((l) => [String(l.ac_id), l.id])),
       campoPorAc: new Map(campos.filter((c) => c.ac_id != null).map((c) => [String(c.ac_id), c.id])),
       autoPorAc: new Map([...noHub].map(([ac, x]) => [ac, x.id])),
+      passoPorMensagem, passoPorCampanha,
       segmentos: new Map(((segs ?? []) as { ac_id: string; dados: { v2?: { data?: { attributes?: SegAc }[] } } }[]).map((s) => [s.ac_id, s.dados.v2?.data?.[0]?.attributes ?? {}])),
     }
 

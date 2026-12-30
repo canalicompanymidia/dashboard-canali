@@ -44,6 +44,60 @@ function lerCsv(texto: string): string[][] {
   return linhas
 }
 
+/**
+ * Excel (.xlsx) sem biblioteca: o arquivo é um zip de XML. Lê a primeira
+ * planilha. Datas chegam como o número que o Excel guarda; para datas,
+ * prefira formatar a coluna como texto ou usar CSV.
+ */
+async function lerXlsx(buf: ArrayBuffer): Promise<string[][]> {
+  const v = new DataView(buf)
+  const bytes = new Uint8Array(buf)
+  let fim = -1
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 70000); i--) if (v.getUint32(i, true) === 0x06054b50) { fim = i; break }
+  if (fim < 0) throw new Error('Arquivo Excel inválido.')
+  const total = v.getUint16(fim + 10, true)
+  let pos = v.getUint32(fim + 16, true)
+  const entradas = new Map<string, { metodo: number; tamanho: number; local: number }>()
+  for (let n = 0; n < total && v.getUint32(pos, true) === 0x02014b50; n++) {
+    const nomeLen = v.getUint16(pos + 28, true)
+    const nome = new TextDecoder().decode(bytes.subarray(pos + 46, pos + 46 + nomeLen))
+    entradas.set(nome, { metodo: v.getUint16(pos + 10, true), tamanho: v.getUint32(pos + 20, true), local: v.getUint32(pos + 42, true) })
+    pos += 46 + nomeLen + v.getUint16(pos + 30, true) + v.getUint16(pos + 32, true)
+  }
+  const ler = async (nome: string): Promise<string | null> => {
+    const e = entradas.get(nome)
+    if (!e) return null
+    const inicio = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true)
+    const dados = bytes.subarray(inicio, inicio + e.tamanho)
+    if (e.metodo === 0) return new TextDecoder().decode(dados)
+    if (e.metodo !== 8) throw new Error('Arquivo Excel com compressão não suportada.')
+    const fluxo = new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+    return new Response(fluxo).text()
+  }
+  const xml = (t: string) => new DOMParser().parseFromString(t, 'application/xml')
+  const comuns = await ler('xl/sharedStrings.xml')
+  const textos = comuns ? [...xml(comuns).getElementsByTagName('si')].map((si) => [...si.getElementsByTagName('t')].map((t) => t.textContent ?? '').join('')) : []
+  const folha = [...entradas.keys()].filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]))[0]
+  const conteudo = folha ? await ler(folha) : null
+  if (!conteudo) throw new Error('O arquivo Excel não tem planilha.')
+  const linhas: string[][] = []
+  for (const row of xml(conteudo).getElementsByTagName('row')) {
+    const linha: string[] = []
+    for (const c of row.getElementsByTagName('c')) {
+      const letras = (c.getAttribute('r') ?? '').replace(/\d+/g, '')
+      let col = 0
+      for (const ch of letras) col = col * 26 + (ch.charCodeAt(0) - 64)
+      const tipo = c.getAttribute('t')
+      const valor = c.getElementsByTagName('v')[0]?.textContent ?? ''
+      const texto = tipo === 's' ? (textos[Number(valor)] ?? '') : tipo === 'inlineStr' ? [...c.getElementsByTagName('t')].map((t) => t.textContent ?? '').join('') : valor
+      linha[Math.max(0, col - 1)] = texto
+    }
+    const cheia = Array.from(linha, (x) => x ?? '')
+    if (cheia.some((x) => x.trim())) linhas.push(cheia)
+  }
+  return linhas
+}
+
 const simples = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
 const FIXOS: Record<string, string[]> = {
   email: ['email', 'emailaddress', 'endereçodeemail', 'enderecodeemail'],
@@ -76,8 +130,13 @@ export function ImportarArquivo({ listas, campos }: { listas: Item[]; campos: Ca
   async function aoEscolher(f: File | undefined) {
     setErro(null); setRelatorio(null); setFeitas(null)
     if (!f) return
-    if (!/\.(csv|txt)$/i.test(f.name)) return setErro('Use um arquivo .csv. No Excel ou no Google Sheets: Arquivo → Salvar como → CSV.')
-    const todas = lerCsv(await f.text())
+    if (!/\.(csv|txt|xlsx)$/i.test(f.name)) return setErro('Use um arquivo .csv ou .xlsx.')
+    let todas: string[][]
+    try {
+      todas = /\.xlsx$/i.test(f.name) ? await lerXlsx(await f.arrayBuffer()) : lerCsv(await f.text())
+    } catch (e) {
+      return setErro(e instanceof Error ? e.message : 'Não foi possível ler o arquivo.')
+    }
     if (todas.length < 2) return setErro('O arquivo precisa ter a linha de títulos e pelo menos um contato.')
     const cab = todas[0].map((c) => c.trim())
     setArquivo(f.name)
@@ -151,9 +210,9 @@ export function ImportarArquivo({ listas, campos }: { listas: Item[]; campos: Ca
   return (
     <div className="max-w-3xl space-y-5">
       <div className="space-y-1.5">
-        <label htmlFor="arq" className="block text-sm font-medium">Arquivo CSV</label>
-        <input id="arq" type="file" accept=".csv,.txt,text/csv" disabled={rodando} onChange={(e) => aoEscolher(e.target.files?.[0])} className="block w-full text-sm file:mr-3 file:h-9 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:text-sm file:font-medium" />
-        <p className="text-xs text-muted-foreground">A primeira linha deve ter os títulos das colunas.</p>
+        <label htmlFor="arq" className="block text-sm font-medium">Arquivo CSV ou Excel (.xlsx)</label>
+        <input id="arq" type="file" accept=".csv,.txt,.xlsx,text/csv" disabled={rodando} onChange={(e) => aoEscolher(e.target.files?.[0])} className="block w-full text-sm file:mr-3 file:h-9 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:text-sm file:font-medium" />
+        <p className="text-xs text-muted-foreground">A primeira linha deve ter os títulos das colunas. No Excel, vale a primeira planilha.</p>
       </div>
 
       {cabecalho.length ? (

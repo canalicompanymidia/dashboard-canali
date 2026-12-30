@@ -5,7 +5,7 @@ import { adicionarTagAoContato, definirInscricao, excluirContato, inscreverConta
 import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
 import { Quadro, Selo, TD, TH } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
-import { STATUS_LISTA, getCampos, getContato, getListas, getNomesDeTags } from '@/lib/email/dados'
+import { getAtividadeDoContato, getCampos, getContato, getListas, getNomesDeTags, STATUS_LISTA } from '@/lib/email/dados'
 import { fDataHora } from '@/lib/email/formato'
 
 export const dynamic = 'force-dynamic'
@@ -14,7 +14,7 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
   const { id } = await params
   if (!/^\d+$/.test(id)) notFound()
   const colab = await requireColaborador()
-  const [contato, campos, listas, todasTags] = await Promise.all([getContato(Number(id)), getCampos(), getListas(), getNomesDeTags()])
+  const [contato, campos, listas, todasTags, atividade] = await Promise.all([getContato(Number(id)), getCampos(), getListas(), getNomesDeTags(), getAtividadeDoContato(Number(id))])
   if (!contato) notFound()
 
   const nome = [contato.nome, contato.sobrenome].filter(Boolean).join(' ') || '(sem nome)'
@@ -141,6 +141,53 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
             </Quadro>
           </section>
         </div>
+      </div>
+
+      <div className="mt-8 grid gap-5 lg:grid-cols-2">
+        <section>
+          <h3 className="rotulo mb-2">E-mails recebidos ({atividade.envios.length})</h3>
+          <Quadro>
+            {atividade.envios.length ? (
+              <ul className="divide-y divide-border text-sm">
+                {atividade.envios.map((e) => (
+                  <li key={e.id} className="px-4 py-2.5">
+                    <p className="truncate font-medium">{e.assunto}</p>
+                    <p className="truncate text-xs text-muted-foreground">{e.origem}{e.enviado_em ? ` · ${fDataHora(e.enviado_em)}` : ''}</p>
+                    <p className="mt-1 flex flex-wrap gap-1">
+                      {e.status === 'falha' ? <Selo tom="vermelho">Não enviado</Selo> : null}
+                      {e.aberto_em ? <Selo tom="verde">Abriu</Selo> : e.status === 'enviado' ? <Selo tom="cinza">Não abriu</Selo> : null}
+                      {e.clicado_em ? <Selo tom="azul">Clicou</Selo> : null}
+                      {e.descadastrou_em ? <Selo tom="ambar">Cancelou a inscrição</Selo> : null}
+                      {e.devolvido_em ? <Selo tom="vermelho">Devolvido</Selo> : null}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="p-3 text-sm text-muted-foreground">Nenhum e-mail enviado pelo Hub para este contato.</p>
+            )}
+          </Quadro>
+        </section>
+        <section>
+          <h3 className="rotulo mb-2">Automações ({atividade.automacoes.length})</h3>
+          <Quadro>
+            {atividade.automacoes.length ? (
+              <ul className="divide-y divide-border text-sm">
+                {atividade.automacoes.map((x) => (
+                  <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                    <span className="min-w-0">
+                      <Link href={`/email/automacoes/${x.automacao_id}`} className="block truncate font-medium hover:underline">{x.nome}</Link>
+                      <span className="tabular text-xs text-muted-foreground">Entrou em {fDataHora(x.entrou_em)}</span>
+                    </span>
+                    <Selo status={x.status === 'ativa' ? 'enviando' : x.status}>{({ ativa: 'Em andamento', concluida: 'Concluiu', encerrada: 'Encerrada', erro: 'Erro' } as Record<string, string>)[x.status]}{x.ensaio ? ' (ensaio)' : ''}</Selo>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="p-3 text-sm text-muted-foreground">Não entrou em nenhuma automação do Hub.</p>
+            )}
+          </Quadro>
+        </section>
       </div>
     </>
   )

@@ -2,9 +2,9 @@
 
 import { Fragment, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowUp, Clock, CornerDownRight, Flag, GitBranch, List, Mail, Play, Plus, Square, Tag, Trash2, UserCog, Webhook, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Clock, CornerDownRight, Flag, GitBranch, List, Mail, Play, Plus, Square, Tag, Target, Trash2, UserCog, Webhook, Zap } from 'lucide-react'
 
-import { salvarAutomacao } from '@/app/email/actions'
+import { enviarTesteAvulso, salvarAutomacao } from '@/app/email/actions'
 import { EditorCondicoes, type Opcoes } from '@/components/email/construtor-segmento'
 import { EditorBlocos } from '@/components/email/editor-blocos'
 import { EscolhaComBusca, useAvisoDeSaida } from '@/components/email/escolha'
@@ -35,6 +35,13 @@ function Escolher({ valor, itens, aoMudar, vazio, rotulo }: { valor?: number; it
 }
 
 function Email({ p, mudar }: { p: Passo; mudar: (parte: Partial<Passo>) => void }) {
+  const [para, setPara] = useState('')
+  const [teste, setTeste] = useState<string | null>(null)
+  const [enviando, iniciar] = useTransition()
+  const testar = () => iniciar(async () => {
+    const r = await enviarTesteAvulso({ assunto: p.assunto ?? '', pre_cabecalho: p.pre_cabecalho ?? '', html: p.html ?? '', remetente_nome: p.remetente_nome ?? '', remetente_email: p.remetente_email ?? '' }, para)
+    setTeste(r.ok ? `Teste enviado para ${para}.` : r.erro)
+  })
   const [paraHtml, setParaHtml] = useState(false)
   const blocos = (p.blocos ?? null) as Bloco[] | null
   return (
@@ -64,6 +71,11 @@ function Email({ p, mudar }: { p: Passo; mudar: (parte: Partial<Passo>) => void 
               <textarea value={p.html ?? ''} onChange={(e) => mudar({ html: e.target.value })} spellCheck={false} aria-label="HTML do e-mail" className="h-72 w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring" />
             )}
             <iframe title="Prévia do e-mail" sandbox="" srcDoc={p.html || ''} className="h-72 w-full rounded-md border border-border bg-white" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="email" value={para} onChange={(e) => setPara(e.target.value)} placeholder="E-mail para o teste" aria-label="E-mail para o teste" className={`${entrada} w-64 max-w-full`} />
+            <Button type="button" variant="outline" size="sm" disabled={enviando || !para} onClick={testar}>{enviando ? 'Enviando…' : 'Enviar teste'}</Button>
+            {teste ? <span className="text-xs text-muted-foreground" role="status">{teste}</span> : null}
           </div>
         </div>
     </div>
@@ -109,6 +121,14 @@ function Corpo({ p, mudar, ctx }: { p: Passo; mudar: (parte: Partial<Passo>) => 
         </div>
       )
     case 'se': return p.condicoes ? <EditorCondicoes def={p.condicoes} aoMudar={(condicoes) => mudar({ condicoes })} {...ctx} /> : null
+    case 'objetivo':
+      return (
+        <div className="space-y-2">
+          <input value={p.texto ?? ''} onChange={(e) => mudar({ texto: e.target.value })} placeholder="Nome do objetivo (ex.: Comprou)" aria-label="Nome do objetivo" className={`${entrada} w-full`} />
+          <p className="text-xs text-muted-foreground">Quem está em qualquer passo acima e atingir estas condições pula direto para cá.</p>
+          {p.condicoes ? <EditorCondicoes def={p.condicoes} aoMudar={(condicoes) => mudar({ condicoes })} {...ctx} /> : null}
+        </div>
+      )
     case 'tag_add': case 'tag_rem': return <Escolher rotulo="Tag" vazio="Escolha a tag" valor={p.alvo} itens={ctx.tags} aoMudar={(alvo) => mudar({ alvo })} />
     case 'lista_add': case 'lista_rem': return <Escolher rotulo="Lista" vazio={p.tipo === 'lista_rem' ? 'Todas as listas' : 'Escolha a lista'} valor={p.alvo || undefined} itens={ctx.listas} aoMudar={(alvo) => mudar({ alvo: alvo ?? 0 })} />
     case 'iniciar': case 'encerrar_outra': return <Escolher rotulo="Automação" vazio="Escolha a automação" valor={p.alvo} itens={ctx.automacoes} aoMudar={(alvo) => mudar({ alvo })} />
@@ -147,6 +167,7 @@ function resumo(p: Passo, ctx: Ctx): string {
     case 'iniciar': case 'encerrar_outra': return nome(ctx.automacoes)
     case 'campo': return `${nome(ctx.campos)} = ${p.texto || '(em branco)'}`
     case 'webhook': return (p.url ?? '').replace(/^https:\/\//, '').split(/[/?]/)[0] || 'informe o endereço'
+    case 'objetivo': return p.texto || 'sem nome'
     case 'ir_para': { const i = ctx.todos.findIndex((x) => x.id === p.destino); return i === -1 ? 'escolha o destino' : `passo ${i + 1}` }
     default: return ''
   }
@@ -166,6 +187,7 @@ const VISUAL: Record<string, { Icone: typeof Mail; cor: string }> = {
   encerrar_outra: { Icone: Square, cor: 'bg-foreground/10 text-foreground' },
   ir_para: { Icone: CornerDownRight, cor: 'bg-foreground/10 text-foreground' },
   fim: { Icone: Flag, cor: 'bg-foreground/10 text-foreground' },
+  objetivo: { Icone: Target, cor: 'bg-orange-500/15 text-orange-600 dark:text-orange-400' },
 }
 
 const Linha = () => <div className="h-5 w-px shrink-0 bg-border" aria-hidden />
@@ -274,6 +296,8 @@ const GATILHOS: { tipo: Gatilho['tipo']; rotulo: string }[] = [
   { tipo: 'tag', rotulo: 'Tag é adicionada' },
   { tipo: 'lista', rotulo: 'Inscreve-se em uma lista' },
   { tipo: 'campo', rotulo: 'Campo é alterado' },
+  { tipo: 'abriu', rotulo: 'Abre um e-mail' },
+  { tipo: 'clicou', rotulo: 'Clica em um link de e-mail' },
 ]
 const ESTADOS = [['inativa', 'Inativa', 'bg-muted-foreground'], ['ensaio', 'Ensaio', 'bg-amber-500'], ['ativa', 'Ativa', 'bg-emerald-500']] as const
 
@@ -315,9 +339,11 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
   const sujo = nome !== base.current.nome || status !== base.current.status || gatilhos !== base.current.gatilhos || passos !== base.current.passos
   useAvisoDeSaida(sujo)
   const todos = achatar(passos)
-  const ctx: Ctx = { tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) }, arrastando, arrastar: setArrastando,
+  const emails = [...todos.filter((p) => p.tipo === 'email').map((p) => ({ id: `p:${p.id}`, nome: `Passo ${todos.indexOf(p) + 1}: ${p.assunto || 'sem assunto'}` })), ...(props.emails ?? [])]
+  const ctx: Ctx = { emails, tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) }, arrastando, arrastar: setArrastando,
     soltar: (pai, ramo, indice) => { const id = arrastando; setArrastando(null); if (id) setPassos((ps) => moverPasso(ps, id, pai, ramo, indice)) } }
-  const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : props.campos)
+  const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : t === 'campo' ? props.campos : [])
+  const semAlvo = (t: Gatilho['tipo']) => t === 'abriu' || t === 'clicou'
   const atual = editando && editando !== 'gatilhos' ? todos.find((p) => p.id === editando) : undefined
   const e = atual ? props.resumo.emails[atual.id] : undefined
   const mudarPasso = (parte: Partial<Passo>) => setPassos((ps) => emTodas(ps, (l) => l.map((p) => (p.id === editando ? { ...p, ...parte } : p))))
@@ -364,7 +390,7 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
             <span className="block text-xs text-muted-foreground">A automação começa quando</span>
             {gatilhos.length ? gatilhos.map((g, i) => (
               <span key={i} className="mt-0.5 block truncate text-sm font-medium">
-                {GATILHOS.find((t) => t.tipo === g.tipo)?.rotulo}: {g.alvo ? (itensDe(g.tipo).find((x) => x.id === g.alvo)?.nome ?? '?') : g.tipo === 'lista' ? 'qualquer lista' : 'escolha'}
+                {GATILHOS.find((t) => t.tipo === g.tipo)?.rotulo}{semAlvo(g.tipo) ? '' : `: ${g.alvo ? (itensDe(g.tipo).find((x) => x.id === g.alvo)?.nome ?? '?') : g.tipo === 'lista' ? 'qualquer lista' : 'escolha'}`}
               </span>
             )) : <span className="mt-0.5 block text-sm font-medium">Escolha um gatilho de início</span>}
           </button>
@@ -384,7 +410,7 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
                   <select aria-label="Gatilho" value={g.tipo} onChange={(ev) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, tipo: ev.target.value as Gatilho['tipo'], alvo: 0 } : x)))} className={entrada}>
                     {GATILHOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
                   </select>
-                  <div className="flex min-w-0 flex-1 basis-48"><Escolher rotulo="Qual" vazio={g.tipo === 'lista' ? 'Qualquer lista' : 'Escolha'} valor={g.alvo || undefined} itens={itensDe(g.tipo)} aoMudar={(alvo) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, alvo: alvo ?? 0 } : x)))} /></div>
+                  {semAlvo(g.tipo) ? <span className="flex-1 basis-48 text-sm text-muted-foreground">Qualquer e-mail enviado pelo Hub</span> : <div className="flex min-w-0 flex-1 basis-48"><Escolher rotulo="Qual" vazio={g.tipo === 'lista' ? 'Qualquer lista' : 'Escolha'} valor={g.alvo || undefined} itens={itensDe(g.tipo)} aoMudar={(alvo) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, alvo: alvo ?? 0 } : x)))} /></div>}
                   <select aria-label="Executa" value={g.vezes} onChange={(ev) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, vezes: ev.target.value as Gatilho['vezes'] } : x)))} className={entrada}>
                     <option value="uma">Executa: Uma vez</option>
                     <option value="varias">Executa: Várias vezes</option>

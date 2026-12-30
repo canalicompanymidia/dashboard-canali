@@ -30,7 +30,7 @@ Entrada: `hubcanalicompany.app` → **E-mail**.
 - **Adicionar um contato:** botão no canto superior direito.
 - **Editar tudo:** aplica uma ação a todos os contatos do filtro, não só aos da página (inscrever, cancelar, adicionar ou remover tag, atualizar um campo).
 - **Exportar:** baixa um CSV dos contatos do filtro, com tags, listas e campos.
-- **Importar:** arquivo CSV. O Hub sugere o campo de cada coluna pelo título; confira antes de importar. No fim aparece o relatório: novos, atualizados, bloqueados, inválidos.
+- **Importar:** arquivo CSV ou Excel (.xlsx). O Hub sugere o campo de cada coluna pelo título; confira antes de importar. No fim aparece o relatório: novos, atualizados, bloqueados, inválidos.
 
 Regras que valem em todo lugar:
 

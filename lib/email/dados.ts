@@ -245,3 +245,43 @@ export async function getAutomacao(id: number) {
     execucoes: (e.data ?? []) as unknown as E[],
   }
 }
+
+/** Campanhas que já saíram, para a condição "E-mail específico". */
+export async function getEmailsParaCondicao(): Promise<{ id: string; nome: string }[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const { data } = await db.from('em_campanhas').select('id,nome').not('iniciada_em', 'is', null).order('iniciada_em', { ascending: false }).limit(100)
+  return ((data ?? []) as { id: number; nome: string }[]).map((k) => ({ id: `c:${k.id}`, nome: `Campanha: ${k.nome}` }))
+}
+
+export type AtividadeDoContato = {
+  envios: { id: number; assunto: string; origem: string; status: string; enviado_em: string | null; aberto_em: string | null; clicado_em: string | null; descadastrou_em: string | null; devolvido_em: string | null }[]
+  automacoes: { id: number; automacao_id: number; nome: string; status: string; ensaio: boolean; entrou_em: string }[]
+}
+/** O que o contato recebeu do Hub e em quais automações entrou (os 30 mais recentes de cada). */
+export async function getAtividadeDoContato(id: number): Promise<AtividadeDoContato> {
+  const db = getSupabaseAdminClient()
+  if (!db) return { envios: [], automacoes: [] }
+  const [e, x] = await Promise.all([
+    db.from('em_envios').select('id,status,enviado_em,aberto_em,clicado_em,descadastrou_em,devolvido_em,passo,em_campanhas(nome,assunto),em_automacoes(nome,passos)').eq('contato_id', id).neq('status', 'fila').order('id', { ascending: false }).limit(30),
+    db.from('em_execucoes').select('id,automacao_id,status,ensaio,entrou_em,em_automacoes(nome)').eq('contato_id', id).order('entrou_em', { ascending: false }).limit(30),
+  ])
+  type E = { id: number; status: string; enviado_em: string | null; aberto_em: string | null; clicado_em: string | null; descadastrou_em: string | null; devolvido_em: string | null; passo: string | null; em_campanhas: { nome: string; assunto: string } | null; em_automacoes: { nome: string; passos: { id: string; assunto?: string; sim?: unknown[]; nao?: unknown[] }[] } | null }
+  type X = { id: number; automacao_id: number; status: string; ensaio: boolean; entrou_em: string; em_automacoes: { nome: string } | null }
+  const assuntoDoPasso = (passos: unknown[], alvo: string | null): string => {
+    for (const p of passos as { id: string; assunto?: string; sim?: unknown[]; nao?: unknown[] }[]) {
+      if (p.id === alvo) return p.assunto ?? ''
+      const dentro = assuntoDoPasso([...(p.sim ?? []), ...(p.nao ?? [])], alvo)
+      if (dentro) return dentro
+    }
+    return ''
+  }
+  return {
+    envios: ((e.data ?? []) as unknown as E[]).map((v) => ({
+      id: v.id, status: v.status, enviado_em: v.enviado_em, aberto_em: v.aberto_em, clicado_em: v.clicado_em, descadastrou_em: v.descadastrou_em, devolvido_em: v.devolvido_em,
+      assunto: v.em_campanhas?.assunto || (v.em_automacoes ? assuntoDoPasso(v.em_automacoes.passos ?? [], v.passo) : '') || '(sem assunto)',
+      origem: v.em_campanhas ? `Campanha: ${v.em_campanhas.nome}` : v.em_automacoes ? `Automação: ${v.em_automacoes.nome}` : '',
+    })),
+    automacoes: ((x.data ?? []) as unknown as X[]).map((v) => ({ id: v.id, automacao_id: v.automacao_id, nome: v.em_automacoes?.nome ?? '', status: v.status, ensaio: v.ensaio, entrou_em: v.entrou_em })),
+  }
+}

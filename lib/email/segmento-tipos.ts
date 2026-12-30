@@ -12,6 +12,8 @@ export type Cond = {
   dias?: number
   /** Dias da semana (0 = domingo), para a condição 'dia_semana'. */
   semana?: number[]
+  /** E-mail da condição 'email': "p:<passo>" (automação) ou "c:<id da campanha>". */
+  origem?: string
   id?: number
 }
 export type Grupo = { op: 'e' | 'ou'; cond: Cond[] }
@@ -30,6 +32,7 @@ export const CONDICOES: { tipo: string; rotulo: string }[] = [
   { tipo: 'clicou', rotulo: 'Clicou em um link' },
   { tipo: 'segmento', rotulo: 'Segmento' },
   { tipo: 'dia_semana', rotulo: 'Dia da semana (hoje)' },
+  { tipo: 'email', rotulo: 'E-mail específico' },
 ]
 
 export const MODOS_TAG = [
@@ -66,6 +69,14 @@ export const MODOS_ACAO = [
   { valor: 'alguma_vez', rotulo: 'Alguma vez' },
   { valor: 'nunca', rotulo: 'Nunca' },
 ]
+export const MODOS_EMAIL = [
+  { valor: 'abriu', rotulo: 'Abriu' },
+  { valor: 'nao_abriu', rotulo: 'Não abriu' },
+  { valor: 'clicou', rotulo: 'Clicou em' },
+  { valor: 'nao_clicou', rotulo: 'Não clicou em' },
+  { valor: 'recebeu', rotulo: 'Recebeu' },
+  { valor: 'nao_recebeu', rotulo: 'Não recebeu' },
+]
 export const MODOS_SEGMENTO = [
   { valor: 'esta', rotulo: 'Está em' },
   { valor: 'nao_esta', rotulo: 'Não está em' },
@@ -90,6 +101,7 @@ export function condPadrao(tipo: string): Cond {
     case 'abriu':
     case 'clicou': return { tipo, modo: 'nos_ultimos', dias: 30 }
     case 'dia_semana': return { tipo, modo: 'e', semana: [] }
+    case 'email': return { tipo, modo: 'abriu', origem: '' }
     default: return { tipo: 'segmento', modo: 'esta' }
   }
 }
@@ -168,6 +180,11 @@ function umaCond(c: Cond): string | Cond {
       const semana = Array.isArray(c.semana) ? [...new Set(c.semana.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))] : []
       if (!semana.length) return 'Dia da semana: marque pelo menos um dia.'
       return { tipo: 'dia_semana', modo: c.modo === 'nao_e' ? 'nao_e' : 'e', semana }
+    }
+    case 'email': {
+      if (!tem(MODOS_EMAIL, c.modo)) return 'E-mail específico: escolha o operador.'
+      if (!/^(c:\d+|p:[A-Za-z0-9_-]+)$/.test(c.origem ?? '')) return 'E-mail específico: escolha o e-mail.'
+      return { tipo: 'email', modo: c.modo, origem: c.origem }
     }
     case 'segmento': {
       const id = inteiro(c.id)

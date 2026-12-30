@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { ConstrutorSegmento } from '@/components/email/construtor-segmento'
 import { Cabecalho, Paginacao, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
-import { POR_PAGINA, getCampos, getContatosDoSegmento, getListas, getNomesDeTags, getSegmento, getSegmentos } from '@/lib/email/dados'
+import { POR_PAGINA, getCampos, getContatosDoSegmento, getEmailsParaCondicao, getListas, getNomesDeTags, getSegmento, getSegmentos } from '@/lib/email/dados'
 import { fDataHora } from '@/lib/email/formato'
 import { DEFINICAO_VAZIA, type Definicao } from '@/lib/email/segmento-tipos'
 
@@ -19,7 +19,8 @@ export default async function SegmentoPage({ params, searchParams }: { params: P
   if (!novo && id == null) notFound()
   const pagina = sp.p && /^\d+$/.test(sp.p) ? Number(sp.p) : 1
 
-  const [segmento, tags, listas, campos, segmentos] = await Promise.all([
+  const [emails, segmento, tags, listas, campos, segmentos] = await Promise.all([
+    getEmailsParaCondicao(),
     id != null ? getSegmento(id) : null,
     getNomesDeTags(),
     getListas(),
@@ -39,6 +40,7 @@ export default async function SegmentoPage({ params, searchParams }: { params: P
         nome={segmento?.nome ?? ''}
         definicao={(segmento?.definicao as Definicao | undefined) ?? DEFINICAO_VAZIA}
         tags={tags}
+        emails={emails}
         listas={listas.map((l) => ({ id: l.id, nome: l.nome }))}
         campos={campos.map((c) => ({ id: c.id, nome: c.nome, opcoes: c.opcoes ?? [] }))}
         segmentos={segmentos.filter((s) => s.id !== id).map((s) => ({ id: s.id, nome: s.nome }))}

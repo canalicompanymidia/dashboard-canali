@@ -705,3 +705,24 @@ export async function excluirRegraHotmart(id: number): Promise<Resposta> {
   revalidatePath('/email/integracoes')
   return { ok: true }
 }
+
+/** Teste de um e-mail que ainda não foi salvo (passo de automação): manda só para o endereço informado. */
+export async function enviarTesteAvulso(m: { assunto: string; pre_cabecalho: string; html: string; remetente_nome: string; remetente_email: string }, para: string): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const email = limpo(para, 254).toLowerCase()
+  if (!EMAIL.test(email)) return falha('Informe um e-mail válido para o teste.')
+  const remetente = limpo(m.remetente_email, 254).toLowerCase()
+  if (!EMAIL.test(remetente)) return falha('O e-mail do remetente não é válido.')
+  const html = typeof m.html === 'string' ? m.html.slice(0, 400_000) : ''
+  if (!html.trim()) return falha('Escreva o conteúdo do e-mail antes de testar.')
+  const [{ data: contato }, { data: campos }] = await Promise.all([
+    s.db.from('em_contatos').select('nome,sobrenome,telefone,campos').eq('email', email).maybeSingle(),
+    s.db.from('em_campos').select('id,variavel'),
+  ])
+  const pronto = montar({ assunto: `[Teste] ${limpo(m.assunto, 300)}`, pre_cabecalho: limpo(m.pre_cabecalho, 300), html, remetente_nome: limpo(m.remetente_nome, 120), remetente_email: remetente, responder_para: '' },
+    { email, nome: contato?.nome || s.colab.nome?.split(' ')[0] || '', sobrenome: contato?.sobrenome ?? '', telefone: contato?.telefone ?? '', campos: (contato?.campos as Record<string, string>) ?? {} }, (campos ?? []) as CampoVar[], null)
+  const r = await enviarUm(pronto)
+  if (!r.ok) return falha(`O provedor recusou o envio (${r.status}): ${r.erro}`)
+  return { ok: true }
+}
