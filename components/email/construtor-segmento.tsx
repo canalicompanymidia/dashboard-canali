@@ -126,6 +126,16 @@ function LinhaCond(p: { c: Cond; mudar: (c: Cond) => void; remover: () => void; 
             </span>
           ) : null}
         </>
+      ) : c.tipo === 'dia_semana' ? (
+        <>
+          <Sel rotulo="Operador" valor={c.modo ?? 'e'} opcoes={[{ valor: 'e', rotulo: 'É' }, { valor: 'nao_e', rotulo: 'Não é' }]} aoMudar={(modo) => mudar({ ...c, modo })} />
+          <span className="flex flex-wrap gap-1">
+            {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d, i) => {
+              const on = (c.semana ?? []).includes(i)
+              return <button key={d} type="button" aria-pressed={on} onClick={() => mudar({ ...c, semana: on ? (c.semana ?? []).filter((x) => x !== i) : [...(c.semana ?? []), i] })} className={`h-8 rounded-md border px-2 text-xs ${on ? 'border-foreground/50 bg-accent font-medium' : 'border-input text-muted-foreground'}`}>{d}</button>
+            })}
+          </span>
+        </>
       ) : (
         <>
           <Sel rotulo="Operador" valor={c.modo ?? ''} opcoes={MODOS_SEGMENTO} aoMudar={(modo) => mudar({ ...c, modo })} />

@@ -41,6 +41,11 @@ function umaCond(k: CondAc, m: Mapas): Cond | string {
     if (!op) return `operador de campo "${f.val.operator}"`
     return op === 'vazio' || op === 'preenchido' ? { tipo: 'campo', campo: String(campo), op } : { tipo: 'campo', campo: String(campo), op, valor: f.val.value ?? '' }
   }
+  // "Hoje é tal dia da semana" (na ActiveCampaign 1 = domingo; no Hub 0 = domingo).
+  if (k.object_type === 'subscriber' && f.geo_tz_dayofweek && k.fields.every((x) => ['geo_tz_dayofweek', 'timezone'].includes(x.name)) && ['=', '!=', 'is in any', 'none'].includes(f.geo_tz_dayofweek.operator)) {
+    const semana = lista(f.geo_tz_dayofweek.value).map((d) => Number(d) - 1).filter((d) => d >= 0 && d <= 6)
+    if (semana.length) return { tipo: 'dia_semana', modo: ['!=', 'none'].includes(f.geo_tz_dayofweek.operator) ? 'nao_e' : 'e', semana }
+  }
   return NOMES_COND[k.object_type] ?? `condição "${k.object_type}"`
 }
 
@@ -117,7 +122,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
             const u = String(p.waitdurt)
             varios([{ id, tipo: 'esperar', modo: 'tempo', ...(u === 'minute' ? { valor: n, unidade: 'minutos' } : u === 'hour' ? { valor: n, unidade: 'horas' } : { valor: u === 'week' ? n * 7 : u === 'month' ? n * 30 : n, unidade: 'dias' }) } as Passo])
           } else {
-            const j = p.waittype === 'until' ? janela(p.segmentid, m) : null
+            const j = janela(p.segmentid, m)
             if (j) varios([{ id, tipo: 'esperar', ...j } as Passo])
             else {
               const limite = p.timelimit === 'nolimit' || !p.uptotime ? 0 : Math.max(1, Math.round(Number(p.uptotime) * (p.uptodurt === 'hour' ? 1 / 24 : p.uptodurt === 'week' ? 7 : 1)))
@@ -219,7 +224,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
 
 export type EstadoConversao = { versao: number; cursor: number; convertidas: number; com_pendencia: number; puladas: number; erro: string | null; terminou_em: string | null }
 /** Aumente para o cron refazer a conversão do zero. */
-export const VERSAO_DO_CONVERSOR = 1
+export const VERSAO_DO_CONVERSOR = 2
 
 export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): Promise<EstadoConversao | null> {
   const inicio = Date.now()

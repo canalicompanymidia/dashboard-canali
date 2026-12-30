@@ -10,6 +10,8 @@ export type Cond = {
   lista?: number
   campo?: string
   dias?: number
+  /** Dias da semana (0 = domingo), para a condição 'dia_semana'. */
+  semana?: number[]
   id?: number
 }
 export type Grupo = { op: 'e' | 'ou'; cond: Cond[] }
@@ -27,6 +29,7 @@ export const CONDICOES: { tipo: string; rotulo: string }[] = [
   { tipo: 'abriu', rotulo: 'Abriu um e-mail' },
   { tipo: 'clicou', rotulo: 'Clicou em um link' },
   { tipo: 'segmento', rotulo: 'Segmento' },
+  { tipo: 'dia_semana', rotulo: 'Dia da semana (hoje)' },
 ]
 
 export const MODOS_TAG = [
@@ -86,6 +89,7 @@ export function condPadrao(tipo: string): Cond {
     case 'campo': return { tipo, campo: 'email', op: 'contem', valor: '' }
     case 'abriu':
     case 'clicou': return { tipo, modo: 'nos_ultimos', dias: 30 }
+    case 'dia_semana': return { tipo, modo: 'e', semana: [] }
     default: return { tipo: 'segmento', modo: 'esta' }
   }
 }
@@ -159,6 +163,11 @@ function umaCond(c: Cond): string | Cond {
       const dias = Number(c.dias)
       if (!Number.isInteger(dias) || dias < 1 || dias > 99999) return `${rotulo}: informe a quantidade de dias.`
       return { tipo: c.tipo, modo: c.modo, dias }
+    }
+    case 'dia_semana': {
+      const semana = Array.isArray(c.semana) ? [...new Set(c.semana.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))] : []
+      if (!semana.length) return 'Dia da semana: marque pelo menos um dia.'
+      return { tipo: 'dia_semana', modo: c.modo === 'nao_e' ? 'nao_e' : 'e', semana }
     }
     case 'segmento': {
       const id = inteiro(c.id)
