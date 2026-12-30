@@ -16,6 +16,10 @@
     {
       "path": "/api/email/enviar",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/email/planilhas",
+      "schedule": "7 * * * *"
     }
   ]
 }

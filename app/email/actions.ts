@@ -1,5 +1,7 @@
 'use server'
 
+import { createHash, randomBytes } from 'node:crypto'
+
 import { revalidatePath } from 'next/cache'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -10,10 +12,12 @@ import { enviarUm, gravarConfigEnvio, lerConfigEnvio, montar, type CampoVar } fr
 import { normalizarGatilhos, normalizarPassos } from '@/lib/email/automacao-tipos'
 import { criarExecucao } from '@/lib/email/automacoes'
 import { blocosParaHtml, normalizarBlocos } from '@/lib/email/blocos'
+import { idDaPlanilha, sincronizarPlanilhas } from '@/lib/email/planilhas'
 import { normalizar } from '@/lib/email/segmento-tipos'
+import { urlSegura } from '@/lib/email/webhooks'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
-export type Resposta = { ok: true; id?: number; n?: number } | { ok: false; erro: string }
+export type Resposta = { ok: true; id?: number; n?: number; texto?: string } | { ok: false; erro: string }
 type Dados = Record<string, string>
 
 const TIPOS = ['texto', 'texto_longo', 'data', 'data_hora', 'lista', 'multipla', 'unica', 'caixa', 'oculto']
@@ -584,4 +588,91 @@ export async function encerrarExecucao(execucao: number): Promise<Resposta> {
   if (error || !data?.length) return falha('Não foi possível encerrar.')
   revalidatePath(`/email/automacoes/${data[0].automacao_id}`)
   return { ok: true }
+}
+
+/* ---------- integrações ---------- */
+
+export async function criarChaveDeApi(d: Dados): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 120)
+  if (!nome) return falha('Diga para que serve a chave (ex.: Make, Clint).')
+  const chave = `hub_${randomBytes(24).toString('base64url')}`
+  const { error } = await s.db.from('em_api_chaves').insert({ nome, prefixo: chave.slice(0, 10), hash: createHash('sha256').update(chave).digest('hex'), criado_por: s.colab.email })
+  if (error) return falha('Não foi possível criar a chave.')
+  revalidatePath('/email/integracoes')
+  return { ok: true, texto: chave }
+}
+
+export async function revogarChaveDeApi(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_api_chaves').delete().eq('id', id)
+  if (error) return falha('Não foi possível revogar.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+export async function salvarWebhook(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  const url = limpo(d.url, 2000)
+  if (!nome) return falha('Dê um nome ao webhook.')
+  if (!urlSegura(url)) return falha('O endereço precisa ser público e começar com https://')
+  const status = ['inativo', 'ensaio', 'ativo'].includes(d.status) ? d.status : 'inativo'
+  if (status === 'ativo' && s.colab.papel !== 'admin') return falha('Só administradores podem ativar um webhook. Você pode salvar como Ensaio.')
+  const eventos = d.evento === 'unsubscribe' ? ['unsubscribe'] : d.evento === 'ambos' ? ['subscribe', 'unsubscribe'] : ['subscribe']
+  const linha = { nome, url, eventos, lista_id: /^\d+$/.test(d.lista ?? '') ? Number(d.lista) : null, status, atualizado_em: new Date().toISOString() }
+  const { error } = id == null ? await s.db.from('em_webhooks').insert(linha) : await s.db.from('em_webhooks').update(linha).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+export async function excluirWebhook(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_webhooks').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+export async function salvarPlanilha(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  const planilha = idDaPlanilha(limpo(d.endereco, 500))
+  if (!nome) return falha('Dê um nome à sincronização.')
+  if (!planilha) return falha('Cole o endereço da planilha do Google (docs.google.com/spreadsheets/d/...).')
+  const tags = await prepararTags(limpo(d.tags, 1000).split(',').map((t) => t.trim()).filter(Boolean))
+  if (!tags.ok) return falha(tags.erro)
+  // Na edição, tags em branco mantêm as que já estavam.
+  const linha = { nome, planilha_id: planilha, aba: limpo(d.aba, 100), listas: /^\d+$/.test(d.lista ?? '') ? [Number(d.lista)] : [], ...(id == null || tags.ids.length ? { tags: tags.ids } : {}), atualizar: d.atualizar !== 'nao', ativo: d.ativo !== 'nao' }
+  const { error } = id == null ? await s.db.from('em_planilhas').insert(linha) : await s.db.from('em_planilhas').update(linha).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+export async function excluirPlanilha(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_planilhas').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+/** Lê a planilha inteira agora, sem esperar a próxima hora. */
+export async function sincronizarPlanilhaAgora(id: number): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const r = await sincronizarPlanilhas(s.db, 40_000, id, true)
+  revalidatePath('/email/integracoes')
+  if (r.motivo === 'sem conta de serviço') return falha('Falta cadastrar a conta de serviço do Google na Vercel.')
+  if (r.motivo !== 'ok') return falha(r.motivo)
+  const { data } = await s.db.from('em_planilhas').select('erro').eq('id', id).maybeSingle()
+  return data?.erro ? falha(data.erro) : { ok: true }
 }

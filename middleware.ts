@@ -33,6 +33,9 @@ const PUBLICAS = [
   // Carga da ActiveCampaign: chamada pelo Vercel Cron, com CRON_SECRET.
   '/api/email/importar-ac',
   '/api/email/enviar',
+  '/api/email/planilhas',
+  // API de entrada: outros sistemas se autenticam com chave própria (Bearer).
+  '/api/email/v1',
   // Rastreamento e descadastro dos e-mails: quem abre é o destinatário,
   // sem login. Cada endereço carrega um token assinado pelo Hub.
   '/e',

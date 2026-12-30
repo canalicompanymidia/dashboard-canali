@@ -1,0 +1,142 @@
+import { criarChaveDeApi, excluirPlanilha, excluirWebhook, revogarChaveDeApi, salvarPlanilha, salvarWebhook, sincronizarPlanilhaAgora } from '@/app/email/actions'
+import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
+import { Cabecalho, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
+import { requireColaborador } from '@/lib/auth'
+import { getListas } from '@/lib/email/dados'
+import { urlBase } from '@/lib/email/envio'
+import { fDataHora, fNum } from '@/lib/email/formato'
+import { contaDoGoogle } from '@/lib/email/planilhas'
+import { getSupabaseAdminClient } from '@/lib/supabase/server'
+
+export const dynamic = 'force-dynamic'
+
+const STATUS: Record<string, string> = { inativo: 'Inativo', ensaio: 'Ensaio', ativo: 'Ativo' }
+const EVENTOS: Record<string, string> = { subscribe: 'Inscrição', unsubscribe: 'Cancelamento' }
+type Chave = { id: number; nome: string; prefixo: string; criado_em: string; ultimo_uso: string | null }
+type Webhook = { id: number; nome: string; url: string; eventos: string[]; lista_id: number | null; status: string }
+type Planilha = { id: number; nome: string; planilha_id: string; aba: string; listas: number[]; tags: number[]; atualizar: boolean; ativo: boolean; sincronizado_em: string | null; resultado: Record<string, number> | null; erro: string | null; linhas_lidas: number }
+
+export default async function IntegracoesPage() {
+  const colab = await requireColaborador()
+  const admin = colab.papel === 'admin'
+  const db = getSupabaseAdminClient()
+  const [listas, chaves, webhooks, planilhas, entregas] = await Promise.all([
+    getListas(),
+    db ? db.from('em_api_chaves').select('id,nome,prefixo,criado_em,ultimo_uso').order('id') : null,
+    db ? db.from('em_webhooks').select('id,nome,url,eventos,lista_id,status').order('id') : null,
+    db ? db.from('em_planilhas').select('*').order('id') : null,
+    db ? db.from('em_webhook_entregas').select('webhook_id,ok,ensaio,resposta,em').order('id', { ascending: false }).limit(300) : null,
+  ])
+  const nomeDaLista = new Map(listas.map((l) => [l.id, l.nome]))
+  const opLista = listas.map((l) => ({ valor: String(l.id), rotulo: l.nome }))
+  const ultima = new Map<number, { ok: boolean; ensaio: boolean; resposta: string; em: string }>()
+  for (const e of (entregas?.data ?? []) as { webhook_id: number; ok: boolean; ensaio: boolean; resposta: string; em: string }[]) if (!ultima.has(e.webhook_id)) ultima.set(e.webhook_id, e)
+  const conta = contaDoGoogle()
+
+  const formWebhook = (w?: Webhook): CampoForm[] => [
+    { nome: 'nome', rotulo: 'Nome', obrigatorio: true, valor: w?.nome },
+    { nome: 'url', rotulo: 'Endereço (URL)', obrigatorio: true, valor: w?.url, ajuda: 'Precisa começar com https://' },
+    { nome: 'evento', rotulo: 'Avisar quando', tipo: 'select', obrigatorio: true, valor: !w ? 'subscribe' : w.eventos.length > 1 ? 'ambos' : w.eventos[0], opcoes: [{ valor: 'subscribe', rotulo: 'O contato se inscreve' }, { valor: 'unsubscribe', rotulo: 'O contato cancela a inscrição' }, { valor: 'ambos', rotulo: 'Os dois' }] },
+    { nome: 'lista', rotulo: 'Lista', tipo: 'select', valor: w?.lista_id ? String(w.lista_id) : '', opcoes: opLista, ajuda: 'Sem escolher, vale para todas as listas.' },
+    { nome: 'status', rotulo: 'Status', tipo: 'select', obrigatorio: true, valor: w?.status ?? 'ensaio', opcoes: [{ valor: 'inativo', rotulo: 'Inativo' }, { valor: 'ensaio', rotulo: 'Ensaio (só registra o que enviaria)' }, { valor: 'ativo', rotulo: 'Ativo (só administradores)' }] },
+  ]
+  const formPlanilha = (p?: Planilha): CampoForm[] => [
+    { nome: 'nome', rotulo: 'Nome', obrigatorio: true, valor: p?.nome },
+    { nome: 'endereco', rotulo: 'Endereço da planilha', obrigatorio: true, valor: p ? `https://docs.google.com/spreadsheets/d/${p.planilha_id}` : '', ajuda: conta ? `Compartilhe a planilha (Leitor) com ${conta.client_email}` : 'A conta de serviço do Google ainda não está cadastrada.' },
+    { nome: 'aba', rotulo: 'Aba', valor: p?.aba, ajuda: 'Em branco, lê a primeira aba. A primeira linha precisa ter os títulos (Email, Nome, ...).' },
+    { nome: 'lista', rotulo: 'Inscrever na lista', tipo: 'select', valor: p?.listas?.[0] ? String(p.listas[0]) : '', opcoes: opLista },
+    { nome: 'tags', rotulo: 'Adicionar tags', ajuda: p?.tags?.length ? `Já aplica ${p.tags.length} tag(s). Preencha só para trocar.` : 'Separadas por vírgula.' },
+    { nome: 'atualizar', rotulo: 'Contatos que já existem', tipo: 'select', valor: p && !p.atualizar ? 'nao' : 'sim', opcoes: [{ valor: 'sim', rotulo: 'Atualizar' }, { valor: 'nao', rotulo: 'Não alterar' }] },
+    { nome: 'ativo', rotulo: 'Sincronizar a cada hora', tipo: 'select', valor: p && !p.ativo ? 'nao' : 'sim', opcoes: [{ valor: 'sim', rotulo: 'Sim' }, { valor: 'nao', rotulo: 'Pausado' }] },
+  ]
+
+  return (
+    <>
+      <Cabecalho titulo="Chaves de API">
+        {admin ? (
+          <DialogoForm gatilho="Criar uma chave" titulo="Criar uma chave de API" salvar="Criar" acao={criarChaveDeApi}
+            campos={[{ nome: 'nome', rotulo: 'Para que serve', obrigatorio: true, ajuda: 'Ex.: Make, Clint, Typeform.' }]}
+            sucesso={'Copie a chave agora. Ela não aparece de novo:\n\n{texto}'} />
+        ) : null}
+      </Cabecalho>
+      <p className="mb-3 text-sm text-muted-foreground">Outros sistemas criam e atualizam contatos em <code className="text-foreground">{urlBase()}/api/email/v1/contatos</code> (POST, JSON, cabeçalho <code className="text-foreground">Authorization: Bearer CHAVE</code>).</p>
+      <Quadro>
+        {(chaves?.data ?? []).length ? (
+          <table className="w-full min-w-[560px] text-sm">
+            <thead><tr><th className={TH}>Nome</th><th className={TH}>Chave</th><th className={TH}>Último uso</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+            <tbody>
+              {((chaves?.data ?? []) as Chave[]).map((k) => (
+                <tr key={k.id}>
+                  <td className={`${TD} font-medium`}>{k.nome}</td>
+                  <td className={`${TD} tabular text-muted-foreground`}>{k.prefixo}…</td>
+                  <td className={`${TD} tabular text-muted-foreground`}>{k.ultimo_uso ? fDataHora(k.ultimo_uso) : 'Nunca'}</td>
+                  <td className={`${TD} text-right`}>{admin ? <BotaoAcao acao={revogarChaveDeApi.bind(null, k.id)} confirmar="Revogar? Quem usa esta chave para de funcionar." className="text-destructive">Revogar</BotaoAcao> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <Vazio>Nenhuma chave criada.</Vazio>}
+      </Quadro>
+
+      <div className="mt-10">
+        <Cabecalho titulo="Webhooks">
+          <DialogoForm gatilho="Adicionar um webhook" titulo="Adicionar um webhook" campos={formWebhook()} acao={salvarWebhook.bind(null, null)} />
+        </Cabecalho>
+        <Quadro>
+          {(webhooks?.data ?? []).length ? (
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr><th className={TH}>Nome</th><th className={TH}>Quando</th><th className={TH}>Status</th><th className={TH}>Última chamada</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+              <tbody>
+                {((webhooks?.data ?? []) as Webhook[]).map((w) => {
+                  const u = ultima.get(w.id)
+                  return (
+                    <tr key={w.id}>
+                      <td className={TD}><span className="font-medium">{w.nome}</span><span className="block max-w-xs truncate text-xs text-muted-foreground">{w.url.replace(/^https:\/\//, '').split('?')[0]}</span></td>
+                      <td className={`${TD} text-muted-foreground`}>{w.eventos.map((e) => EVENTOS[e] ?? e).join(' e ')} · {w.lista_id ? (nomeDaLista.get(w.lista_id) ?? 'lista removida') : 'todas as listas'}</td>
+                      <td className={`${TD} ${w.status === 'inativo' ? 'text-muted-foreground' : ''}`}>{STATUS[w.status]}</td>
+                      <td className={`${TD} tabular text-xs ${u && !u.ok ? 'text-destructive' : 'text-muted-foreground'}`}>{u ? `${fDataHora(u.em)} · ${u.resposta}` : '—'}</td>
+                      <td className={`${TD} text-right whitespace-nowrap`}>
+                        <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar webhook" campos={formWebhook(w)} acao={salvarWebhook.bind(null, w.id)} />
+                        {admin ? <BotaoAcao acao={excluirWebhook.bind(null, w.id)} confirmar="Excluir o webhook?" className="text-destructive">Excluir</BotaoAcao> : null}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          ) : <Vazio>Nenhum webhook ainda.</Vazio>}
+        </Quadro>
+      </div>
+
+      <div className="mt-10">
+        <Cabecalho titulo="Google Sheets">
+          <DialogoForm gatilho="Adicionar uma planilha" titulo="Sincronizar uma planilha" campos={formPlanilha()} acao={salvarPlanilha.bind(null, null)} />
+        </Cabecalho>
+        {!conta ? <p className="mb-3 text-sm text-muted-foreground">A conta de serviço do Google ainda não está cadastrada na Vercel. Sem ela, as planilhas não são lidas.</p> : null}
+        <Quadro>
+          {(planilhas?.data ?? []).length ? (
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr><th className={TH}>Nome</th><th className={TH}>Destino</th><th className={TH}>Última sincronização</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+              <tbody>
+                {((planilhas?.data ?? []) as Planilha[]).map((p) => (
+                  <tr key={p.id}>
+                    <td className={TD}><span className="font-medium">{p.nome}</span>{!p.ativo ? <span className="text-muted-foreground"> (pausada)</span> : null}{p.aba ? <span className="block text-xs text-muted-foreground">Aba: {p.aba}</span> : null}</td>
+                    <td className={`${TD} text-muted-foreground`}>{p.listas[0] ? (nomeDaLista.get(p.listas[0]) ?? 'lista removida') : 'sem lista'}{p.tags.length ? ` · ${p.tags.length} tag(s)` : ''}</td>
+                    <td className={`${TD} tabular text-xs ${p.erro ? 'text-destructive' : 'text-muted-foreground'}`}>
+                      {p.erro ?? (p.sincronizado_em ? `${fDataHora(p.sincronizado_em)} · ${fNum(p.linhas_lidas)} linhas · ${fNum(p.resultado?.novos ?? 0)} novos` : 'Ainda não sincronizou')}
+                    </td>
+                    <td className={`${TD} text-right whitespace-nowrap`}>
+                      <BotaoAcao acao={sincronizarPlanilhaAgora.bind(null, p.id)}>Sincronizar agora</BotaoAcao>
+                      <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar sincronização" campos={formPlanilha(p)} acao={salvarPlanilha.bind(null, p.id)} />
+                      {admin ? <BotaoAcao acao={excluirPlanilha.bind(null, p.id)} confirmar="Excluir a sincronização?" className="text-destructive">Excluir</BotaoAcao> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <Vazio>Nenhuma planilha sincronizada.</Vazio>}
+        </Quadro>
+      </div>
+    </>
+  )
+}

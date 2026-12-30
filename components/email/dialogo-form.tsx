@@ -59,7 +59,7 @@ export function DialogoForm(props: {
       if (!r.ok) return setErro(r.erro)
       if (props.irPara && r.id != null) router.push(props.irPara.replace('{id}', String(r.id)))
       else router.refresh()
-      if (props.sucesso) return setAviso(props.sucesso.replace('{n}', new Intl.NumberFormat('pt-BR').format(r.n ?? 0)))
+      if (props.sucesso) return setAviso(props.sucesso.replace('{n}', new Intl.NumberFormat('pt-BR').format(r.n ?? 0)).replace('{texto}', r.texto ?? ''))
       setAberto(false)
       setValores({})
     })
@@ -76,7 +76,7 @@ export function DialogoForm(props: {
         </DialogHeader>
         {aviso ? (
           <>
-            <p className="text-sm" role="status">{aviso}</p>
+            <p className="text-sm break-all whitespace-pre-line" role="status">{aviso}</p>
             <DialogFooter>
               <Button onClick={() => { setAberto(false); setAviso(null); setValores({}) }}>Fechar</Button>
             </DialogFooter>

@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { indexar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
 import { enviadosHoje, enviarUm, lerConfigEnvio, montar, type CampoVar } from '@/lib/email/envio'
+import { entregarWebhooks, urlSegura } from '@/lib/email/webhooks'
 
 /**
  * Motor das automações. O cron chama rodarAutomacoes a cada minuto:
@@ -36,17 +37,6 @@ function dentroDaJanela(de: string, ate: string, dias: number[]): boolean {
   const sp = new Date(Date.now() - 3 * 3_600_000)
   const agora = `${String(sp.getUTCHours()).padStart(2, '0')}:${String(sp.getUTCMinutes()).padStart(2, '0')}`
   return agora >= de && agora <= ate && (!dias.length || dias.includes(sp.getUTCDay()))
-}
-
-/** Só https para endereço público: o Hub não chama a própria rede. */
-function urlSegura(url: string): boolean {
-  try {
-    const u = new URL(url)
-    const h = u.hostname.toLowerCase()
-    return u.protocol === 'https:' && !/^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[|0\.)/.test(h) && h.includes('.') && !h.endsWith('.internal') && !h.endsWith('.local')
-  } catch {
-    return false
-  }
 }
 
 export async function criarExecucao(db: SupabaseClient, a: Automacao, contatoId: number, gatilho: Gatilho | null): Promise<boolean> {
@@ -83,7 +73,9 @@ export async function rodarAutomacoes(db: SupabaseClient, prazoMs: number): Prom
 
     // 1. Eventos → execuções.
     const { data: eventos } = await db.from('em_eventos').select('id,tipo,contato_id,alvo').order('id').limit(400)
+    const { data: ganchos } = await db.from('em_webhooks').select('id,url,eventos,lista_id,status').neq('status', 'inativo')
     for (const e of eventos ?? []) {
+      if (e.tipo.startsWith('wh_')) { await entregarWebhooks(db, e, ganchos ?? []); continue }
       for (const a of automacoes.values()) {
         const g = a.gatilhos.find((x) => x.tipo === e.tipo && (x.alvo === e.alvo || (x.tipo === 'lista' && x.alvo === 0)))
         if (g && (await criarExecucao(db, a, e.contato_id, g))) entradas++

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 const GRUPOS: { titulo?: string; itens: { href: string; rotulo: string }[] }[] = [
   { itens: [{ href: '/email/contatos', rotulo: 'Contatos' }, { href: '/email/listas', rotulo: 'Listas' }, { href: '/email/segmentos', rotulo: 'Segmentos' }] },
   { titulo: 'Enviar', itens: [{ href: '/email/campanhas', rotulo: 'Campanhas' }, { href: '/email/automacoes', rotulo: 'Automações' }] },
-  { titulo: 'Gerenciar', itens: [{ href: '/email/tags', rotulo: 'Tags' }, { href: '/email/campos', rotulo: 'Campos' }] },
+  { titulo: 'Gerenciar', itens: [{ href: '/email/tags', rotulo: 'Tags' }, { href: '/email/campos', rotulo: 'Campos' }, { href: '/email/integracoes', rotulo: 'Integrações' }] },
 ]
 
 export function EmailNav() {
