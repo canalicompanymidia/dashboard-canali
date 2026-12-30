@@ -57,7 +57,7 @@ export default async function CamposPage() {
                 <td className={`${TD} text-right whitespace-nowrap`}>
                   <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar campo" campos={form(c)} acao={salvarCampo.bind(null, c.id)} />
                   {colab.papel === 'admin' ? (
-                    <BotaoAcao acao={excluirCampo.bind(null, c.id)} confirmar="Excluir o campo?" className="text-destructive">Excluir</BotaoAcao>
+                    <BotaoAcao acao={excluirCampo.bind(null, c.id)} confirmar="Excluir o campo?" lixeira>Excluir</BotaoAcao>
                   ) : null}
                 </td>
               </tr>

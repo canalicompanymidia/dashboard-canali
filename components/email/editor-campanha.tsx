@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { contarDestinatarios, enviarCampanha, enviarTeste, salvarCampanha, type DadosCampanha } from '@/app/email/actions'
 import { SeletorTags } from '@/components/email/construtor-segmento'
 import { EditorBlocos } from '@/components/email/editor-blocos'
+import { useAvisoDeSaida } from '@/components/email/escolha'
 import { Button } from '@/components/ui/button'
 import { blocoPadrao, blocosParaHtml, normalizarBlocos, type Bloco } from '@/lib/email/blocos'
 
@@ -48,7 +49,10 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
   const [aviso, setAviso] = useState<string | null>(null)
   const [confirmando, setConfirmando] = useState(false)
   const [pendente, iniciar] = useTransition()
-  const mudar = (parte: Partial<DadosCampanha>) => { setD((v) => ({ ...v, ...parte })); setConfirmando(false) }
+  const [sujo, setSujo] = useState(false)
+  const [trocando, setTrocando] = useState<'blocos' | 'html' | null>(null)
+  useAvisoDeSaida(sujo)
+  const mudar = (parte: Partial<DadosCampanha>) => { setD((v) => ({ ...v, ...parte })); setConfirmando(false); setSujo(true) }
 
   const recontar = (listas: number[], segmento: number | null) => {
     mudar({ listas, segmento_id: segmento })
@@ -65,6 +69,7 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
     iniciar(async () => {
       const s = await salvarCampanha(props.id, d)
       if (!s.ok) return setErro(s.erro)
+      setSujo(false)
       if (acao === 'salvar') return setAviso('Salvo.')
       if (acao === 'sair') return router.push('/email/campanhas')
       if (acao === 'teste') {
@@ -79,13 +84,21 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
 
   return (
     <div className="space-y-4">
+      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="O que falta para enviar">
+        {([['Assunto', Boolean(d.assunto.trim())], ['Destinatários', d.listas.length > 0 && total !== 0], ['Conteúdo', Boolean(d.html.trim())]] as [string, boolean][]).map(([rotulo, ok]) => (
+          <li key={rotulo} className={`flex items-center gap-1.5 ${ok ? '' : 'text-muted-foreground'}`}>
+            <span aria-hidden className={`inline-block size-2 rounded-full ${ok ? 'bg-emerald-500' : 'border border-muted-foreground'}`} />
+            {rotulo}<span className="sr-only">{ok ? ': pronto' : ': falta preencher'}</span>
+          </li>
+        ))}
+      </ul>
       <Secao titulo="E-mail">
         <Campo rotulo="Nome da campanha" ajuda="Só a equipe vê."><input value={d.nome} onChange={(e) => mudar({ nome: e.target.value })} className={entrada} /></Campo>
         <Campo rotulo="Linha de assunto"><input value={d.assunto} onChange={(e) => mudar({ assunto: e.target.value })} className={entrada} /></Campo>
         <Campo rotulo="Pré-cabeçalho" ajuda="Texto que aparece ao lado do assunto na caixa de entrada."><input value={d.pre_cabecalho} onChange={(e) => mudar({ pre_cabecalho: e.target.value })} className={entrada} /></Campo>
         <div className="grid gap-3 sm:grid-cols-3">
           <Campo rotulo="Nome do remetente"><input value={d.remetente_nome} onChange={(e) => mudar({ remetente_nome: e.target.value })} className={entrada} /></Campo>
-          <Campo rotulo="Email do remetente"><input type="email" value={d.remetente_email} onChange={(e) => mudar({ remetente_email: e.target.value })} className={entrada} /></Campo>
+          <Campo rotulo="E-mail do remetente"><input type="email" value={d.remetente_email} onChange={(e) => mudar({ remetente_email: e.target.value })} className={entrada} /></Campo>
           <Campo rotulo="Responder para"><input type="email" value={d.responder_para} placeholder="O mesmo do remetente" onChange={(e) => mudar({ responder_para: e.target.value })} className={entrada} /></Campo>
         </div>
       </Secao>
@@ -112,10 +125,17 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
         <div className="grid items-start gap-3 lg:grid-cols-2">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
-              <button type="button" onClick={() => { if (!blocos) { if (d.html.trim() && !window.confirm('Trocar para o editor de blocos? O HTML atual vira um bloco de HTML.')) return; mudarBlocos(d.html.trim() ? [{ tipo: 'html', html: d.html }] : [blocoPadrao('texto')]) } }}
+              <button type="button" onClick={() => { if (!blocos) { if (d.html.trim()) setTrocando('blocos'); else mudarBlocos([blocoPadrao('texto')]) } }}
                 className={`h-8 rounded-md px-3 font-medium ${blocos ? 'bg-accent' : 'text-muted-foreground hover:bg-accent'}`}>Blocos</button>
-              <button type="button" onClick={() => { if (blocos && window.confirm('Trocar para HTML? Os blocos viram HTML e não voltam a ser blocos.')) mudar({ blocos: null }) }}
+              <button type="button" onClick={() => { if (blocos) setTrocando('html') }}
                 className={`h-8 rounded-md px-3 font-medium ${blocos ? 'text-muted-foreground hover:bg-accent' : 'bg-accent'}`}>HTML</button>
+              {trocando ? (
+                <span className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-muted-foreground">{trocando === 'html' ? 'Os blocos viram HTML e não voltam a ser blocos. Trocar?' : 'O HTML atual vira um bloco de HTML. Trocar?'}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => { if (trocando === 'html') mudar({ blocos: null }); else mudarBlocos([{ tipo: 'html', html: d.html }]); setTrocando(null) }}>Sim</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setTrocando(null)}>Não</Button>
+                </span>
+              ) : null}
             </div>
             {blocos ? (
               <EditorBlocos blocos={blocos} aoMudar={mudarBlocos} />

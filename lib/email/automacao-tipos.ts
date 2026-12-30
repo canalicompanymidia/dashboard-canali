@@ -48,7 +48,7 @@ export type Passo = {
 export const STATUS_AUTOMACAO: Record<string, string> = { inativa: 'Inativa', ensaio: 'Ensaio', ativa: 'Ativa' }
 
 export const TIPOS_DE_PASSO: { tipo: Passo['tipo']; rotulo: string; grupo: string }[] = [
-  { tipo: 'email', rotulo: 'Enviar um email', grupo: 'Envio' },
+  { tipo: 'email', rotulo: 'Enviar um e-mail', grupo: 'Envio' },
   { tipo: 'esperar', rotulo: 'Aguarde', grupo: 'Condições e fluxo' },
   { tipo: 'se', rotulo: 'Ramificar (Se/Senão)', grupo: 'Condições e fluxo' },
   { tipo: 'ir_para', rotulo: 'Vá para', grupo: 'Condições e fluxo' },

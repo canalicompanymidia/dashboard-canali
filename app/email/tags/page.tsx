@@ -50,7 +50,7 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar tag" campos={form(t)} acao={salvarTag.bind(null, t.id)} />
                     {colab.papel === 'admin' ? (
-                      <BotaoAcao acao={excluirTag.bind(null, t.id)} confirmar={`Excluir e tirar de ${fNum(t.contatos)} contatos?`} className="text-destructive">Excluir</BotaoAcao>
+                      <BotaoAcao acao={excluirTag.bind(null, t.id)} confirmar={`Excluir e tirar de ${fNum(t.contatos)} contatos?`} lixeira>Excluir</BotaoAcao>
                     ) : null}
                   </td>
                 </tr>

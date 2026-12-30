@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 import { criarCampanha, salvarLimitesDeEnvio } from '@/app/email/actions'
 import { DialogoForm } from '@/components/email/dialogo-form'
-import { Cabecalho, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
+import { Cabecalho, Quadro, Selo, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { STATUS_CAMPANHA, getCampanhas } from '@/lib/email/dados'
 import { enviadosHoje, lerConfigEnvio } from '@/lib/email/envio'
@@ -20,7 +20,7 @@ export default async function CampanhasPage() {
   return (
     <>
       <Cabecalho titulo="Campanhas" total={campanhas.length}>
-        <DialogoForm gatilho="Criar uma campanha" titulo="Criar uma campanha" salvar="Continuar" acao={criarCampanha} irPara="/email/campanhas/{id}"
+        <DialogoForm gatilho="Criar campanha" titulo="Criar campanha" salvar="Continuar" acao={criarCampanha} irPara="/email/campanhas/{id}"
           campos={[{ nome: 'nome', rotulo: 'Nome da campanha', obrigatorio: true, ajuda: 'Só a equipe vê.' }]} />
       </Cabecalho>
 
@@ -58,7 +58,7 @@ export default async function CampanhasPage() {
                     {k.assunto ? <span className="block max-w-md truncate text-xs text-muted-foreground">{k.assunto}</span> : null}
                   </td>
                   <td className={`${TD} whitespace-nowrap`}>
-                    <span className={k.status === 'pausada' && k.erro ? 'text-destructive' : k.status === 'rascunho' ? 'text-muted-foreground' : ''}>{STATUS_CAMPANHA[k.status] ?? k.status}</span>
+                    <Selo status={k.status}>{STATUS_CAMPANHA[k.status] ?? k.status}</Selo>
                   </td>
                   <td className={`${TD} tabular text-right`}>{k.resumo ? `${fNum(k.resumo.enviados)} de ${fNum(k.resumo.total)}` : '—'}</td>
                   <td className={`${TD} tabular text-right`}>{k.resumo ? pct(k.resumo.abertos, k.resumo.enviados) : '—'}</td>
@@ -69,7 +69,7 @@ export default async function CampanhasPage() {
             </tbody>
           </table>
         ) : (
-          <Vazio>Nenhuma campanha ainda.</Vazio>
+          <Vazio dica='Clique em "Criar campanha", no alto da página.'>Nenhuma campanha ainda.</Vazio>
         )}
       </Quadro>
     </>

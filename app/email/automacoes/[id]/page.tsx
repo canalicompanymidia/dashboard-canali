@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { duplicarAutomacao, encerrarExecucao, entrarNaAutomacao, excluirAutomacao } from '@/app/email/actions'
 import { ConstrutorAutomacao } from '@/components/email/construtor-automacao'
 import { BotaoAcao, DialogoForm } from '@/components/email/dialogo-form'
-import { Cabecalho, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
+import { Cabecalho, Quadro, Selo, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { ROTULO_DO_PASSO, achatar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
 import { getAutomacao, getAutomacoes, getCampos, getListas, getNomesDeTags, getSegmentos } from '@/lib/email/dados'
@@ -33,7 +33,12 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
         <BotaoAcao acao={duplicarAutomacao.bind(null, id)} variante="outline" irPara="/email/automacoes">Duplicar</BotaoAcao>
         {colab.papel === 'admin' ? <BotaoAcao acao={excluirAutomacao.bind(null, id)} confirmar="Excluir a automação e o histórico dela?" irPara="/email/automacoes" className="text-destructive">Excluir</BotaoAcao> : null}
       </Cabecalho>
-      {a.observacao ? <p className="mb-4 rounded-md border border-border px-3 py-2 text-sm whitespace-pre-line text-muted-foreground">{a.observacao}</p> : null}
+      {a.observacao ? (
+        <details className="mb-4 rounded-md border border-border px-3 py-2 text-sm" open={a.observacao.includes('Pendências')}>
+          <summary className="cursor-pointer font-medium">{a.observacao.includes('Pendências') ? 'Pendências da conversão' : 'Origem'}</summary>
+          <p className="mt-2 whitespace-pre-line text-muted-foreground">{a.observacao}</p>
+        </details>
+      ) : null}
 
       <ConstrutorAutomacao
         key={a.atualizado_em}
@@ -48,17 +53,17 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
       <section className="mt-8">
         <Cabecalho titulo="Contatos" total={a.resumo.total}>
           <DialogoForm gatilho="Adicionar contato" variante="outline" titulo="Adicionar contato à automação" salvar="Adicionar" acao={entrarNaAutomacao.bind(null, id)}
-            campos={[{ nome: 'email', rotulo: 'Email do contato', tipo: 'email', obrigatorio: true, ajuda: 'O contato entra no primeiro passo.' }]} />
+            campos={[{ nome: 'email', rotulo: 'E-mail do contato', tipo: 'email', obrigatorio: true, ajuda: 'O contato entra no primeiro passo.' }]} />
         </Cabecalho>
         <Quadro>
           {a.execucoes.length ? (
             <table className="w-full min-w-[680px] text-sm">
-              <thead><tr><th className={TH}>Email</th><th className={TH}>Situação</th><th className={TH}>Passo atual</th><th className={TH}>Entrou em</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+              <thead><tr><th className={TH}>E-mail</th><th className={TH}>Situação</th><th className={TH}>Passo atual</th><th className={TH}>Entrou em</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
               <tbody>
                 {a.execucoes.map((e) => (
                   <tr key={e.id} className="hover:bg-accent/50">
                     <td className={TD}>{e.em_contatos ? <Link href={`/email/contatos/${e.em_contatos.id}`} className="hover:underline">{e.em_contatos.email}</Link> : '—'}</td>
-                    <td className={`${TD} ${e.status === 'erro' ? 'text-destructive' : ''}`}>{SITUACAO[e.status]}{e.ensaio ? ' (ensaio)' : ''}{e.erro ? `: ${e.erro}` : ''}</td>
+                    <td className={TD}><Selo status={e.status === 'ativa' ? 'enviando' : e.status}>{SITUACAO[e.status]}{e.ensaio ? ' (ensaio)' : ''}</Selo>{e.erro ? <span className="block text-xs text-destructive">{e.erro}</span> : null}</td>
                     <td className={`${TD} text-muted-foreground`}>{e.status === 'ativa' ? `${nomeDoPasso(e.passo)} · anda em ${fDataHora(e.proxima_em)}` : '—'}</td>
                     <td className={`${TD} tabular whitespace-nowrap text-muted-foreground`}>{fDataHora(e.entrou_em)}</td>
                     <td className={`${TD} text-right`}>{e.status === 'ativa' ? <BotaoAcao acao={encerrarExecucao.bind(null, e.id)} confirmar="Tirar o contato da automação?">Encerrar</BotaoAcao> : null}</td>

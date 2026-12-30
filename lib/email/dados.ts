@@ -216,16 +216,16 @@ export async function getEnviosDaCampanha(id: number, ver: string): Promise<Envi
 
 /* ---------- automações ---------- */
 
-export type AutomacaoLinha = { id: number; nome: string; status: string; atualizado_em: string; ativas: number; total: number }
+export type AutomacaoLinha = { id: number; nome: string; status: string; atualizado_em: string; ativas: number; total: number; pendencias: boolean }
 export async function getAutomacoes(): Promise<AutomacaoLinha[]> {
   const db = getSupabaseAdminClient()
   if (!db) return []
   const [a, r] = await Promise.all([
-    db.from('em_automacoes').select('id,nome,status,atualizado_em').order('nome').limit(1000),
+    db.from('em_automacoes').select('id,nome,status,atualizado_em,observacao').order('nome').limit(1000),
     db.rpc('em_automacoes_resumo'),
   ])
   const resumo = new Map(((r.data ?? []) as { automacao_id: number; ativas: number; total: number }[]).map((x) => [x.automacao_id, x]))
-  return ((a.data ?? []) as Omit<AutomacaoLinha, 'ativas' | 'total'>[]).map((x) => ({ ...x, ativas: Number(resumo.get(x.id)?.ativas ?? 0), total: Number(resumo.get(x.id)?.total ?? 0) }))
+  return ((a.data ?? []) as { id: number; nome: string; status: string; atualizado_em: string; observacao: string }[]).map(({ observacao, ...x }) => ({ ...x, pendencias: observacao.includes('Pendências'), ativas: Number(resumo.get(x.id)?.ativas ?? 0), total: Number(resumo.get(x.id)?.total ?? 0) }))
 }
 
 export type ResumoAutomacao = { ativas: number; concluidas: number; encerradas: number; total: number; passos: Record<string, number>; parados: Record<string, number>; emails: Record<string, { enviados: number; abertos: number; clicados: number }> }

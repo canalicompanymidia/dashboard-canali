@@ -398,3 +398,21 @@
   pointer-events: none;
   color: var(--muted-foreground);
 }
+
+/* E-mail Marketing: rótulos legíveis e área de toque de 44px em telas de toque. */
+.em-modulo .rotulo {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+@media (pointer: coarse) {
+  .em-modulo button,
+  .em-modulo select,
+  .em-modulo a[class*='h-8'],
+  .em-modulo a[class*='h-9'],
+  .em-modulo input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']) {
+    min-height: 44px;
+  }
+  .em-modulo button {
+    min-width: 44px;
+  }
+}

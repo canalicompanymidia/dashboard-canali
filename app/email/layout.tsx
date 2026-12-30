@@ -9,10 +9,10 @@ export default async function EmailLayout({ children }: { children: React.ReactN
   // Cobre todas as páginas de /email: nenhuma abre sem colaborador ativo.
   await requireColaborador()
   return (
-    <div className="hero-surface">
-      <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <h1 className="pt-4 font-serif text-3xl leading-tight font-normal tracking-[-0.01em] sm:pt-6 sm:text-4xl">E-mail</h1>
-        <div className="mt-5 grid gap-5 md:grid-cols-[180px_minmax(0,1fr)]">
+    <div className="hero-surface em-modulo">
+      <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 lg:px-8">
+        <h1 className="rotulo">E-mail Marketing</h1>
+        <div className="mt-3 grid gap-5 md:grid-cols-[180px_minmax(0,1fr)]">
           <EmailNav />
           <div className="min-w-0">{children}</div>
         </div>

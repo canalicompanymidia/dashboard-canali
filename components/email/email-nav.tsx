@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils'
 
 // Mesma ordem e os mesmos nomes do menu que a equipe já usa.
 const GRUPOS: { titulo?: string; itens: { href: string; rotulo: string }[] }[] = [
-  { itens: [{ href: '/email/contatos', rotulo: 'Contatos' }, { href: '/email/listas', rotulo: 'Listas' }, { href: '/email/segmentos', rotulo: 'Segmentos' }] },
-  { titulo: 'Enviar', itens: [{ href: '/email/campanhas', rotulo: 'Campanhas' }, { href: '/email/automacoes', rotulo: 'Automações' }] },
+  { itens: [{ href: '/email/campanhas', rotulo: 'Campanhas' }, { href: '/email/automacoes', rotulo: 'Automações' }] },
+  { titulo: 'Público', itens: [{ href: '/email/contatos', rotulo: 'Contatos' }, { href: '/email/listas', rotulo: 'Listas' }, { href: '/email/segmentos', rotulo: 'Segmentos' }] },
   { titulo: 'Gerenciar', itens: [{ href: '/email/tags', rotulo: 'Tags' }, { href: '/email/campos', rotulo: 'Campos' }, { href: '/email/integracoes', rotulo: 'Integrações' }] },
 ]
 
@@ -27,7 +27,7 @@ export function EmailNav() {
                 href={item.href}
                 aria-current={ativo ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-10 items-center rounded-md px-3 text-sm whitespace-nowrap transition-colors',
+                  'flex min-h-11 items-center rounded-md px-3 text-sm whitespace-nowrap transition-colors md:min-h-10',
                   ativo ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >

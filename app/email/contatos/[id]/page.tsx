@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 
 import { adicionarTagAoContato, definirInscricao, excluirContato, inscreverContato, removerTagDoContato, salvarContato } from '@/app/email/actions'
 import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
-import { Quadro, TD, TH } from '@/components/email/tabela'
+import { Quadro, Selo, TD, TH } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { STATUS_LISTA, getCampos, getContato, getListas, getNomesDeTags } from '@/lib/email/dados'
 import { fDataHora } from '@/lib/email/formato'
@@ -23,7 +23,7 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
   const camposForm: CampoForm[] = [
     { nome: 'nome', rotulo: 'Nome', valor: contato.nome },
     { nome: 'sobrenome', rotulo: 'Sobrenome', valor: contato.sobrenome },
-    { nome: 'email', rotulo: 'Email', tipo: 'email', obrigatorio: true, valor: contato.email },
+    { nome: 'email', rotulo: 'E-mail', tipo: 'email', obrigatorio: true, valor: contato.email },
     { nome: 'telefone', rotulo: 'Telefone', tipo: 'tel', valor: contato.telefone },
     ...campos.map((c): CampoForm => {
       const valor = contato.campos[String(c.id)] ?? ''
@@ -58,7 +58,7 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
           <h3 className="rotulo mb-2">Detalhes gerais</h3>
           <Quadro>
             <dl className="divide-y divide-border text-sm">
-              {[['Nome', contato.nome], ['Sobrenome', contato.sobrenome], ['Email', contato.email], ['Telefone', contato.telefone]].map(([r, v]) => (
+              {[['Nome', contato.nome], ['Sobrenome', contato.sobrenome], ['E-mail', contato.email], ['Telefone', contato.telefone]].map(([r, v]) => (
                 <div key={r} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-4 py-2.5">
                   <dt className="text-muted-foreground">{r}</dt>
                   <dd className="break-words">{v || '—'}</dd>
@@ -78,7 +78,7 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
           <section>
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 className="rotulo">Tags ({contato.tags.length})</h3>
-              <DialogoForm gatilho="Adicionar tag" variante="outline" titulo="Adicionar uma tag" salvar="Adicionar" acao={adicionarTagAoContato.bind(null, contato.id)}
+              <DialogoForm gatilho="Adicionar tag" variante="outline" titulo="Adicionar tag" salvar="Adicionar" acao={adicionarTagAoContato.bind(null, contato.id)}
                 campos={[{ nome: 'tag', rotulo: 'Digite tag', obrigatorio: true, lista: todasTags.map((t) => t.nome), ajuda: 'Se a tag não existir, ela é criada.' }]} />
             </div>
             <Quadro className="p-3">
@@ -87,7 +87,7 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
                   {contato.tags.map((t) => (
                     <li key={t.id} className="inline-flex items-center rounded-full border border-border pl-2.5 text-xs">
                       <Link href={`/email/contatos?tag=${t.id}`} className="py-0.5 hover:underline">{t.nome}</Link>
-                      <BotaoAcao acao={removerTagDoContato.bind(null, contato.id, t.id)} rotulo={`Remover a tag ${t.nome}`} className="h-6 rounded-full px-2 text-muted-foreground">×</BotaoAcao>
+                      <BotaoAcao acao={removerTagDoContato.bind(null, contato.id, t.id)} rotulo={`Remover a tag ${t.nome}`} className="h-7 rounded-full px-2 text-muted-foreground">×</BotaoAcao>
                     </li>
                   ))}
                 </ul>
@@ -121,7 +121,7 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
                     {contato.listas.map((l) => (
                       <tr key={l.lista_id}>
                         <td className={TD}>{l.nome}</td>
-                        <td className={`${TD} whitespace-nowrap`}>{STATUS_LISTA[l.status] ?? '—'}</td>
+                        <td className={TD}><Selo tom={(['ambar', 'verde', 'cinza', 'vermelho'] as const)[l.status] ?? 'cinza'}>{STATUS_LISTA[l.status] ?? '—'}</Selo></td>
                         <td className={`${TD} tabular whitespace-nowrap text-muted-foreground`}>{fDataHora(l.inscrito_em)}</td>
                         <td className={`${TD} text-muted-foreground`}>{l.origem || '—'}</td>
                         <td className={`${TD} text-right whitespace-nowrap`}>

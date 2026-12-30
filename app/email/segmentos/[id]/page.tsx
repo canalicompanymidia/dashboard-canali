@@ -32,7 +32,7 @@ export default async function SegmentoPage({ params, searchParams }: { params: P
   return (
     <>
       <p className="mb-2 text-sm"><Link href="/email/segmentos" className="text-muted-foreground hover:underline">← Segmentos</Link></p>
-      <Cabecalho titulo={novo ? 'Criar um segmento' : segmento!.nome} />
+      <Cabecalho titulo={novo ? 'Criar segmento' : segmento!.nome} />
       <ConstrutorSegmento
         key={segmento?.atualizado_em ?? 'novo'}
         id={id}
@@ -55,7 +55,7 @@ export default async function SegmentoPage({ params, searchParams }: { params: P
                 <thead>
                   <tr>
                     <th className={TH}>Nome completo</th>
-                    <th className={TH}>Email</th>
+                    <th className={TH}>E-mail</th>
                     <th className={TH}>Data da criação</th>
                     <th className={TH}>Telefone</th>
                   </tr>

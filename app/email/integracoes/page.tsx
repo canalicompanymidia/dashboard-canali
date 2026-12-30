@@ -1,6 +1,8 @@
 import { criarChaveDeApi, excluirPlanilha, excluirRegraHotmart, excluirWebhook, salvarRegraHotmart, revogarChaveDeApi, salvarPlanilha, salvarWebhook, sincronizarPlanilhaAgora } from '@/app/email/actions'
 import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
-import { Cabecalho, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
+import Link from 'next/link'
+
+import { Cabecalho, Quadro, Selo, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { getListas } from '@/lib/email/dados'
 import { urlBase } from '@/lib/email/envio'
@@ -18,8 +20,12 @@ type Webhook = { id: number; nome: string; url: string; eventos: string[]; lista
 type Regra = { id: number; nome: string; evento: string; produto_id: string; lista_id: number | null; tags: number[]; status: string; aplicacoes: number; ultima_em: string | null }
 type Planilha = { id: number; nome: string; planilha_id: string; aba: string; listas: number[]; tags: number[]; atualizar: boolean; ativo: boolean; sincronizado_em: string | null; resultado: Record<string, number> | null; erro: string | null; linhas_lidas: number }
 
-export default async function IntegracoesPage() {
+const ABAS = [['hotmart', 'Hotmart'], ['webhooks', 'Webhooks'], ['planilhas', 'Google Sheets'], ['api', 'API']] as const
+
+export default async function IntegracoesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const colab = await requireColaborador()
+  const pedida = (await searchParams).aba
+  const aba = ABAS.some(([a]) => a === pedida) ? pedida : 'hotmart'
   const admin = colab.papel === 'admin'
   const db = getSupabaseAdminClient()
   const [regras, produtos] = await Promise.all([
@@ -69,65 +75,20 @@ export default async function IntegracoesPage() {
 
   return (
     <>
-      <Cabecalho titulo="Chaves de API">
-        {admin ? (
-          <DialogoForm gatilho="Criar uma chave" titulo="Criar uma chave de API" salvar="Criar" acao={criarChaveDeApi}
-            campos={[{ nome: 'nome', rotulo: 'Para que serve', obrigatorio: true, ajuda: 'Ex.: Make, Clint, Typeform.' }]}
-            sucesso={'Copie a chave agora. Ela não aparece de novo:\n\n{texto}'} />
-        ) : null}
-      </Cabecalho>
-      <p className="mb-3 text-sm text-muted-foreground">Outros sistemas criam e atualizam contatos em <code className="text-foreground">{urlBase()}/api/email/v1/contatos</code> (POST, JSON, cabeçalho <code className="text-foreground">Authorization: Bearer CHAVE</code>).</p>
-      <Quadro>
-        {(chaves?.data ?? []).length ? (
-          <table className="w-full min-w-[560px] text-sm">
-            <thead><tr><th className={TH}>Nome</th><th className={TH}>Chave</th><th className={TH}>Último uso</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody>
-              {((chaves?.data ?? []) as Chave[]).map((k) => (
-                <tr key={k.id}>
-                  <td className={`${TD} font-medium`}>{k.nome}</td>
-                  <td className={`${TD} tabular text-muted-foreground`}>{k.prefixo}…</td>
-                  <td className={`${TD} tabular text-muted-foreground`}>{k.ultimo_uso ? fDataHora(k.ultimo_uso) : 'Nunca'}</td>
-                  <td className={`${TD} text-right`}>{admin ? <BotaoAcao acao={revogarChaveDeApi.bind(null, k.id)} confirmar="Revogar? Quem usa esta chave para de funcionar." className="text-destructive">Revogar</BotaoAcao> : null}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <Vazio>Nenhuma chave criada.</Vazio>}
-      </Quadro>
+      <nav aria-label="Integrações" className="mb-5 flex gap-1 overflow-x-auto border-b border-border">
+        {ABAS.map(([a, rotulo]) => (
+          <Link key={a} href={`/email/integracoes?aba=${a}`} aria-current={aba === a ? 'page' : undefined}
+            className={`-mb-px flex min-h-11 items-center border-b-2 px-3 text-sm whitespace-nowrap ${aba === a ? 'border-foreground font-medium' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {rotulo}
+          </Link>
+        ))}
+      </nav>
 
-      <div className="mt-10">
-        <Cabecalho titulo="Webhooks">
-          <DialogoForm gatilho="Adicionar um webhook" titulo="Adicionar um webhook" campos={formWebhook()} acao={salvarWebhook.bind(null, null)} />
-        </Cabecalho>
-        <Quadro>
-          {(webhooks?.data ?? []).length ? (
-            <table className="w-full min-w-[760px] text-sm">
-              <thead><tr><th className={TH}>Nome</th><th className={TH}>Quando</th><th className={TH}>Status</th><th className={TH}>Última chamada</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
-              <tbody>
-                {((webhooks?.data ?? []) as Webhook[]).map((w) => {
-                  const u = ultima.get(w.id)
-                  return (
-                    <tr key={w.id}>
-                      <td className={TD}><span className="font-medium">{w.nome}</span><span className="block max-w-xs truncate text-xs text-muted-foreground">{w.url.replace(/^https:\/\//, '').split('?')[0]}</span></td>
-                      <td className={`${TD} text-muted-foreground`}>{w.eventos.map((e) => EVENTOS[e] ?? e).join(' e ')} · {w.lista_id ? (nomeDaLista.get(w.lista_id) ?? 'lista removida') : 'todas as listas'}</td>
-                      <td className={`${TD} ${w.status === 'inativo' ? 'text-muted-foreground' : ''}`}>{STATUS[w.status]}</td>
-                      <td className={`${TD} tabular text-xs ${u && !u.ok ? 'text-destructive' : 'text-muted-foreground'}`}>{u ? `${fDataHora(u.em)} · ${u.resposta}` : '—'}</td>
-                      <td className={`${TD} text-right whitespace-nowrap`}>
-                        <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar webhook" campos={formWebhook(w)} acao={salvarWebhook.bind(null, w.id)} />
-                        {admin ? <BotaoAcao acao={excluirWebhook.bind(null, w.id)} confirmar="Excluir o webhook?" className="text-destructive">Excluir</BotaoAcao> : null}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          ) : <Vazio>Nenhum webhook ainda.</Vazio>}
-        </Quadro>
-      </div>
-
-      <div className="mt-10">
+      {aba === 'hotmart' ? (
+        <>
+      <div>
         <Cabecalho titulo="Hotmart">
-          <DialogoForm gatilho="Adicionar uma regra" titulo="Regra da Hotmart" campos={formRegra()} acao={salvarRegraHotmart.bind(null, null)} />
+          <DialogoForm gatilho="Adicionar regra" titulo="Regra da Hotmart" campos={formRegra()} acao={salvarRegraHotmart.bind(null, null)} />
         </Cabecalho>
         <p className="mb-3 text-sm text-muted-foreground">Quando a Hotmart avisa um evento, o Hub coloca o comprador na lista e aplica as tags. Descadastrados e devolvidos ficam de fora.</p>
         <Quadro>
@@ -140,11 +101,11 @@ export default async function IntegracoesPage() {
                     <td className={`${TD} font-medium`}>{r.nome}</td>
                     <td className={`${TD} text-muted-foreground`}>{nomeDoEvento.get(r.evento) ?? r.evento}<span className="block text-xs">{r.produto_id ? (nomeDoProduto.get(r.produto_id) ?? `produto ${r.produto_id}`) : 'todos os produtos'}</span></td>
                     <td className={`${TD} text-muted-foreground`}>{r.lista_id ? (nomeDaLista.get(r.lista_id) ?? 'lista removida') : 'sem lista'}{r.tags.length ? ` · ${r.tags.length} tag(s)` : ''}</td>
-                    <td className={`${TD} ${r.status === 'inativo' ? 'text-muted-foreground' : ''}`}>{STATUS[r.status]}</td>
+                    <td className={TD}><Selo status={r.status}>{STATUS[r.status]}</Selo></td>
                     <td className={`${TD} tabular text-right`} title={r.ultima_em ? `Última: ${fDataHora(r.ultima_em)}` : undefined}>{fNum(r.aplicacoes)}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <DialogoForm gatilho="Editar" variante="ghost" titulo="Regra da Hotmart" campos={formRegra(r)} acao={salvarRegraHotmart.bind(null, r.id)} />
-                      {admin ? <BotaoAcao acao={excluirRegraHotmart.bind(null, r.id)} confirmar="Excluir a regra?" className="text-destructive">Excluir</BotaoAcao> : null}
+                      {admin ? <BotaoAcao acao={excluirRegraHotmart.bind(null, r.id)} confirmar="Excluir a regra?" lixeira>Excluir</BotaoAcao> : null}
                     </td>
                   </tr>
                 ))}
@@ -153,10 +114,48 @@ export default async function IntegracoesPage() {
           ) : <Vazio>Nenhuma regra ainda.</Vazio>}
         </Quadro>
       </div>
+        </>
+      ) : null}
 
-      <div className="mt-10">
+      {aba === 'webhooks' ? (
+        <>
+      <div>
+        <Cabecalho titulo="Webhooks">
+          <DialogoForm gatilho="Adicionar webhook" titulo="Adicionar webhook" campos={formWebhook()} acao={salvarWebhook.bind(null, null)} />
+        </Cabecalho>
+        <Quadro>
+          {(webhooks?.data ?? []).length ? (
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr><th className={TH}>Nome</th><th className={TH}>Quando</th><th className={TH}>Status</th><th className={TH}>Última chamada</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+              <tbody>
+                {((webhooks?.data ?? []) as Webhook[]).map((w) => {
+                  const u = ultima.get(w.id)
+                  return (
+                    <tr key={w.id}>
+                      <td className={TD}><span className="font-medium">{w.nome}</span><span className="block max-w-xs truncate text-xs text-muted-foreground">{w.url.replace(/^https:\/\//, '').split('?')[0]}</span></td>
+                      <td className={`${TD} text-muted-foreground`}>{w.eventos.map((e) => EVENTOS[e] ?? e).join(' e ')} · {w.lista_id ? (nomeDaLista.get(w.lista_id) ?? 'lista removida') : 'todas as listas'}</td>
+                      <td className={TD}><Selo status={w.status}>{STATUS[w.status]}</Selo></td>
+                      <td className={`${TD} tabular text-xs ${u && !u.ok ? 'text-destructive' : 'text-muted-foreground'}`}>{u ? `${fDataHora(u.em)} · ${u.resposta}` : '—'}</td>
+                      <td className={`${TD} text-right whitespace-nowrap`}>
+                        <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar webhook" campos={formWebhook(w)} acao={salvarWebhook.bind(null, w.id)} />
+                        {admin ? <BotaoAcao acao={excluirWebhook.bind(null, w.id)} confirmar="Excluir o webhook?" lixeira>Excluir</BotaoAcao> : null}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          ) : <Vazio>Nenhum webhook ainda.</Vazio>}
+        </Quadro>
+      </div>
+        </>
+      ) : null}
+
+      {aba === 'planilhas' ? (
+        <>
+      <div>
         <Cabecalho titulo="Google Sheets">
-          <DialogoForm gatilho="Adicionar uma planilha" titulo="Sincronizar uma planilha" campos={formPlanilha()} acao={salvarPlanilha.bind(null, null)} />
+          <DialogoForm gatilho="Adicionar planilha" titulo="Sincronizar uma planilha" campos={formPlanilha()} acao={salvarPlanilha.bind(null, null)} />
         </Cabecalho>
         {!conta ? <p className="mb-3 text-sm text-muted-foreground">A conta de serviço do Google ainda não está cadastrada na Vercel. Sem ela, as planilhas não são lidas.</p> : null}
         <Quadro>
@@ -174,7 +173,7 @@ export default async function IntegracoesPage() {
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <BotaoAcao acao={sincronizarPlanilhaAgora.bind(null, p.id)}>Sincronizar agora</BotaoAcao>
                       <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar sincronização" campos={formPlanilha(p)} acao={salvarPlanilha.bind(null, p.id)} />
-                      {admin ? <BotaoAcao acao={excluirPlanilha.bind(null, p.id)} confirmar="Excluir a sincronização?" className="text-destructive">Excluir</BotaoAcao> : null}
+                      {admin ? <BotaoAcao acao={excluirPlanilha.bind(null, p.id)} confirmar="Excluir a sincronização?" lixeira>Excluir</BotaoAcao> : null}
                     </td>
                   </tr>
                 ))}
@@ -183,6 +182,47 @@ export default async function IntegracoesPage() {
           ) : <Vazio>Nenhuma planilha sincronizada.</Vazio>}
         </Quadro>
       </div>
+        </>
+      ) : null}
+
+      {aba === 'api' ? (
+        <>
+      <Cabecalho titulo="Chaves de API">
+        {admin ? (
+          <DialogoForm gatilho="Criar chave" titulo="Criar chave de API" salvar="Criar" acao={criarChaveDeApi}
+            campos={[{ nome: 'nome', rotulo: 'Para que serve', obrigatorio: true, ajuda: 'Ex.: Make, Clint, Typeform.' }]}
+            sucesso={'Copie a chave agora. Ela não aparece de novo:\n\n{texto}'} />
+        ) : null}
+      </Cabecalho>
+      <p className="mb-3 text-sm text-muted-foreground">Com uma chave, outros sistemas (Make, Clint) criam e atualizam contatos no Hub.</p>
+      <details className="mb-3 rounded-md border border-border px-3 py-2 text-sm">
+        <summary className="cursor-pointer font-medium">Como usar</summary>
+        <div className="mt-2 space-y-1 text-muted-foreground">
+          <p>Endereço: <code className="break-all text-foreground">{urlBase()}/api/email/v1/contatos</code></p>
+          <p>Método POST, corpo em JSON, cabeçalho <code className="text-foreground">Authorization: Bearer SUA_CHAVE</code>.</p>
+          <p>Campos aceitos: <code className="text-foreground">email</code> (obrigatório), <code className="text-foreground">nome</code>, <code className="text-foreground">sobrenome</code>, <code className="text-foreground">telefone</code>, <code className="text-foreground">campos</code>, <code className="text-foreground">tags</code>, <code className="text-foreground">remover_tags</code>, <code className="text-foreground">listas</code>.</p>
+        </div>
+      </details>
+      <Quadro>
+        {(chaves?.data ?? []).length ? (
+          <table className="w-full min-w-[560px] text-sm">
+            <thead><tr><th className={TH}>Nome</th><th className={TH}>Chave</th><th className={TH}>Último uso</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+            <tbody>
+              {((chaves?.data ?? []) as Chave[]).map((k) => (
+                <tr key={k.id}>
+                  <td className={`${TD} font-medium`}>{k.nome}</td>
+                  <td className={`${TD} tabular text-muted-foreground`}>{k.prefixo}…</td>
+                  <td className={`${TD} tabular text-muted-foreground`}>{k.ultimo_uso ? fDataHora(k.ultimo_uso) : 'Nunca'}</td>
+                  <td className={`${TD} text-right`}>{admin ? <BotaoAcao acao={revogarChaveDeApi.bind(null, k.id)} confirmar="Revogar? Quem usa esta chave para de funcionar." className="text-destructive">Revogar</BotaoAcao> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <Vazio>Nenhuma chave criada.</Vazio>}
+      </Quadro>
+        </>
+      ) : null}
+
     </>
   )
 }

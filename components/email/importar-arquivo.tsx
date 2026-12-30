@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 
 import { concluirImportacao, importarLote, prepararTags, type LinhaImportada, type RelatorioImportacao } from '@/app/email/actions'
+import { SeletorTags } from '@/components/email/construtor-segmento'
 import { Button } from '@/components/ui/button'
 
 type Item = { id: number; nome: string }
@@ -65,7 +66,7 @@ export function ImportarArquivo({ listas, campos }: { listas: Item[]; campos: Ca
 
   const destinos = useMemo(() => [
     { valor: '', rotulo: 'Não importar' },
-    { valor: 'email', rotulo: 'Email' },
+    { valor: 'email', rotulo: 'E-mail' },
     { valor: 'nome', rotulo: 'Nome' },
     { valor: 'sobrenome', rotulo: 'Sobrenome' },
     { valor: 'telefone', rotulo: 'Telefone' },
@@ -96,7 +97,7 @@ export function ImportarArquivo({ listas, campos }: { listas: Item[]; campos: Ca
 
   async function importar() {
     setErro(null)
-    if (colEmail === -1) return setErro('Indique qual coluna é o Email.')
+    if (colEmail === -1) return setErro('Indique qual coluna é o E-mail.')
     setFeitas(0)
     const nomes = tags.split(',').map((t) => t.trim()).filter(Boolean)
     const t = await prepararTags(nomes)
@@ -185,11 +186,9 @@ export function ImportarArquivo({ listas, campos }: { listas: Item[]; campos: Ca
 
           <section className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="imp-listas" className="block text-sm font-medium">Inscrever nas listas</label>
-              <select id="imp-listas" multiple size={5} disabled={rodando} value={escolhidas.map(String)} onChange={(e) => setEscolhidas(Array.from(e.target.selectedOptions, (o) => Number(o.value)))} className="w-full rounded-md border border-input bg-background p-1 text-sm">
-                {listas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
-              </select>
-              <p className="text-xs text-muted-foreground">Ctrl ou ⌘ para marcar mais de uma. Quem cancelou a inscrição não é reinscrito.</p>
+              <span className="block text-sm font-medium">Inscrever nas listas</span>
+              <div className="flex"><SeletorTags nome="lista" tags={listas} ids={escolhidas} aoMudar={setEscolhidas} /></div>
+              <p className="text-xs text-muted-foreground">Quem cancelou a inscrição não é reinscrito.</p>
             </div>
             <div className="space-y-3">
               <div className="space-y-1.5">

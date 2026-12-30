@@ -16,7 +16,7 @@ export default async function SegmentosPage() {
     <>
       <Cabecalho titulo="Segmentos" total={segmentos.length}>
         <Link href="/email/segmentos/novo" className="flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">
-          Criar um segmento
+          Criar segmento
         </Link>
       </Cabecalho>
       <Quadro>
@@ -38,7 +38,7 @@ export default async function SegmentosPage() {
                   <td className={`${TD} tabular whitespace-nowrap text-muted-foreground`}>{s.contado_em ? fDataHora(s.contado_em) : '—'}</td>
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     {colab.papel === 'admin' ? (
-                      <BotaoAcao acao={excluirSegmento.bind(null, s.id)} confirmar="Excluir o segmento?" className="text-destructive">Excluir</BotaoAcao>
+                      <BotaoAcao acao={excluirSegmento.bind(null, s.id)} confirmar="Excluir o segmento?" lixeira>Excluir</BotaoAcao>
                     ) : null}
                   </td>
                 </tr>
@@ -46,7 +46,7 @@ export default async function SegmentosPage() {
             </tbody>
           </table>
         ) : (
-          <Vazio>Nenhum segmento ainda.</Vazio>
+          <Vazio dica='Clique em "Criar segmento", no alto da página.'>Nenhum segmento ainda.</Vazio>
         )}
       </Quadro>
     </>

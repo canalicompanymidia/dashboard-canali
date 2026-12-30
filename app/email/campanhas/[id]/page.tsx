@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { controlarCampanha, duplicarCampanha, excluirCampanha } from '@/app/email/actions'
 import { BotaoAcao } from '@/components/email/dialogo-form'
 import { EditorCampanha } from '@/components/email/editor-campanha'
-import { Cabecalho, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
+import { Cabecalho, Quadro, Selo, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { FILTROS_DE_ENVIO, STATUS_CAMPANHA, getCampanha, getCampos, getEnviosDaCampanha, getLinksDaCampanha, getListas, getResumoDaCampanha, getSegmentos } from '@/lib/email/dados'
 import { fDataHora, fNum } from '@/lib/email/formato'
@@ -36,7 +36,7 @@ export default async function CampanhaPage({ params, searchParams }: { params: P
       <>
         {voltar}
         <Cabecalho titulo={k.nome}>
-          {k.status === 'agendada' ? <span className="text-sm text-muted-foreground">Agendada para {fDataHora(k.agendada_para!)}</span> : null}
+          {k.status === 'agendada' ? <Selo status="agendada">Agendada para {fDataHora(k.agendada_para!)}</Selo> : null}
           {k.status === 'agendada' ? <BotaoAcao acao={controlarCampanha.bind(null, id, 'cancelar')} confirmar="Cancelar o agendamento?" variante="outline">Cancelar agendamento</BotaoAcao> : null}
           {colab.papel === 'admin' && k.status === 'rascunho' ? <BotaoAcao acao={excluirCampanha.bind(null, id)} confirmar="Excluir a campanha?" irPara="/email/campanhas" className="text-destructive">Excluir</BotaoAcao> : null}
         </Cabecalho>
@@ -70,7 +70,8 @@ export default async function CampanhaPage({ params, searchParams }: { params: P
     <>
       {voltar}
       <Cabecalho titulo={k.nome}>
-        <span className="text-sm text-muted-foreground">{STATUS_CAMPANHA[k.status]}{k.iniciada_em ? ` · ${fDataHora(k.iniciada_em)}` : ''}</span>
+        <Selo status={k.status}>{STATUS_CAMPANHA[k.status]}</Selo>
+        {k.iniciada_em ? <span className="tabular text-sm text-muted-foreground">{fDataHora(k.iniciada_em)}</span> : null}
         {k.status === 'enviando' ? <BotaoAcao acao={controlarCampanha.bind(null, id, 'pausar')} variante="outline">Pausar</BotaoAcao> : null}
         {k.status === 'pausada' ? <BotaoAcao acao={controlarCampanha.bind(null, id, 'retomar')} variante="outline">Retomar</BotaoAcao> : null}
         {k.status === 'enviando' || k.status === 'pausada' ? <BotaoAcao acao={controlarCampanha.bind(null, id, 'cancelar')} confirmar="Parar de vez? Quem está na fila não recebe." className="text-destructive">Cancelar envio</BotaoAcao> : null}
@@ -114,7 +115,7 @@ export default async function CampanhaPage({ params, searchParams }: { params: P
         <Quadro>
           {envios.length ? (
             <table className="w-full min-w-[520px] text-sm">
-              <thead><tr><th className={TH}>Email</th><th className={TH}>{ver === 'falhas' ? 'Motivo' : 'Quando'}</th></tr></thead>
+              <thead><tr><th className={TH}>E-mail</th><th className={TH}>{ver === 'falhas' ? 'Motivo' : 'Quando'}</th></tr></thead>
               <tbody>
                 {envios.map((e) => (
                   <tr key={e.id} className="hover:bg-accent/50">

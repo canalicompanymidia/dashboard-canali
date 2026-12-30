@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { X } from 'lucide-react'
 
 import { contarSegmento, salvarSegmento } from '@/app/email/actions'
+import { useAvisoDeSaida } from '@/components/email/escolha'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -149,12 +150,17 @@ function LinhaCond(p: { c: Cond; mudar: (c: Cond) => void; remover: () => void; 
   )
 }
 
-/** Entre as linhas: E | OU. Um clique troca o conector do grupo inteiro. */
+/** Entre as linhas: E | OU, com as duas opções à vista. Vale para o grupo inteiro. */
 function Conector({ op, trocar }: { op: 'e' | 'ou'; trocar: () => void }) {
+  const base = 'min-h-8 px-3 text-xs font-semibold tracking-wider first:rounded-l-full last:rounded-r-full'
   return (
-    <button type="button" onClick={trocar} title="Trocar entre E e OU" className="rounded-full border border-border px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-muted-foreground hover:bg-accent hover:text-foreground">
-      {op === 'ou' ? 'OU' : 'E'}
-    </button>
+    <span className="inline-flex rounded-full border border-border" role="group" aria-label="Como combinar as condições">
+      {(['e', 'ou'] as const).map((o) => (
+        <button key={o} type="button" aria-pressed={op === o} onClick={() => { if (op !== o) trocar() }} className={`${base} ${op === o ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+          {o === 'e' ? 'E' : 'OU'}
+        </button>
+      ))}
+    </span>
   )
 }
 
@@ -197,7 +203,10 @@ export function EditorCondicoes({ def, aoMudar, tags, listas, campos, segmentos 
 export function ConstrutorSegmento(props: { id: number | null; nome: string; definicao: Definicao; tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[] }) {
   const router = useRouter()
   const [nome, setNome] = useState(props.nome)
-  const [def, setDef] = useState<Definicao>(props.definicao)
+  const [def, setDefBruto] = useState<Definicao>(props.definicao)
+  const [sujo, setSujo] = useState(false)
+  useAvisoDeSaida(sujo)
+  const setDef = (d: Definicao) => { setDefBruto(d); setSujo(true) }
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [pendente, iniciar] = useTransition()
@@ -210,6 +219,7 @@ export function ConstrutorSegmento(props: { id: number | null; nome: string; def
       if (!r.ok) return setErro(r.erro)
       setAviso(`${fNum(r.n ?? 0)} contatos correspondem${salvar ? '. Segmento salvo.' : '.'}`)
       if (!salvar) return
+      setSujo(false)
       if (props.id == null && r.id != null) router.push(`/email/segmentos/${r.id}`)
       else router.refresh()
     })
@@ -217,7 +227,7 @@ export function ConstrutorSegmento(props: { id: number | null; nome: string; def
 
   return (
     <div className="space-y-3">
-      <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do segmento" aria-label="Nome do segmento" className={`${entrada} w-full max-w-md font-medium`} />
+      <input value={nome} onChange={(e) => { setNome(e.target.value); setSujo(true) }} placeholder="Nome do segmento" aria-label="Nome do segmento" className={`${entrada} w-full max-w-md font-medium`} />
 
       <EditorCondicoes def={def} aoMudar={setDef} tags={props.tags} listas={props.listas} campos={props.campos} segmentos={props.segmentos} />
 

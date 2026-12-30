@@ -71,7 +71,7 @@ export const MODOS_SEGMENTO = [
   { valor: 'nao_esta', rotulo: 'Não está em' },
 ]
 export const CAMPOS_FIXOS = [
-  { valor: 'email', rotulo: 'Email' },
+  { valor: 'email', rotulo: 'E-mail' },
   { valor: 'nome', rotulo: 'Nome' },
   { valor: 'sobrenome', rotulo: 'Sobrenome' },
   { valor: 'telefone', rotulo: 'Telefone' },

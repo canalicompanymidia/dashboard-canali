@@ -19,7 +19,7 @@ export default async function ListasPage() {
   return (
     <>
       <Cabecalho titulo="Listas" total={listas.length}>
-        <DialogoForm gatilho="Adicione uma lista" titulo="Adicione uma lista" campos={form()} acao={salvarLista.bind(null, null)} />
+        <DialogoForm gatilho="Adicionar lista" titulo="Adicionar lista" campos={form()} acao={salvarLista.bind(null, null)} />
       </Cabecalho>
       <Quadro>
         {listas.length ? (
@@ -46,7 +46,7 @@ export default async function ListasPage() {
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     <DialogoForm gatilho="Editar" variante="ghost" titulo="Editar lista" campos={form(l)} acao={salvarLista.bind(null, l.id)} />
                     {colab.papel === 'admin' ? (
-                      <BotaoAcao acao={excluirLista.bind(null, l.id)} confirmar={`Excluir a lista e os ${fNum(l.total)} vínculos?`} className="text-destructive">Excluir</BotaoAcao>
+                      <BotaoAcao acao={excluirLista.bind(null, l.id)} confirmar={`Excluir a lista e os ${fNum(l.total)} vínculos?`} lixeira>Excluir</BotaoAcao>
                     ) : null}
                   </td>
                 </tr>
@@ -54,7 +54,7 @@ export default async function ListasPage() {
             </tbody>
           </table>
         ) : (
-          <Vazio>Nenhuma lista ainda.</Vazio>
+          <Vazio dica='Clique em "Adicionar lista", no alto da página.'>Nenhuma lista ainda.</Vazio>
         )}
       </Quadro>
     </>

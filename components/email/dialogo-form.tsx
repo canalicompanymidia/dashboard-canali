@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 
 import type { Resposta } from '@/app/email/actions'
@@ -94,13 +95,13 @@ export function DialogoForm(props: {
                   {c.tipo === 'textarea' ? (
                     <textarea {...comum} rows={3} className={`${entrada} py-2`} />
                   ) : c.tipo === 'select' ? (
-                    <select {...comum} className={`${entrada} h-9`}>
+                    <select {...comum} className={`${entrada} h-11 sm:h-9`}>
                       <option value="">Selecione</option>
                       {c.opcoes?.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
                     </select>
                   ) : (
                     <>
-                      <input {...comum} type={c.tipo ?? 'text'} list={c.lista ? `${id}-l` : undefined} autoComplete="off" className={`${entrada} h-9`} />
+                      <input {...comum} type={c.tipo ?? 'text'} list={c.lista ? `${id}-l` : undefined} autoComplete="off" className={`${entrada} h-11 sm:h-9`} />
                       {c.lista ? <datalist id={`${id}-l`}>{c.lista.map((o) => <option key={o} value={o} />)}</datalist> : null}
                     </>
                   )}
@@ -132,6 +133,8 @@ export function BotaoAcao(props: {
   className?: string
   rotulo?: string
   irPara?: string
+  /** Mostra só o ícone de lixeira (para linhas de tabela); o rótulo vai para leitores de tela. */
+  lixeira?: boolean
 }) {
   const router = useRouter()
   const [pedindo, setPedindo] = useState(false)
@@ -159,9 +162,9 @@ export function BotaoAcao(props: {
   }
   return (
     <span className="inline-flex items-center gap-2">
-      <Button size="sm" variant={props.variante ?? 'ghost'} className={props.className} disabled={pendente} aria-label={props.rotulo}
+      <Button size="sm" variant={props.variante ?? 'ghost'} className={props.lixeira ? 'text-muted-foreground hover:text-destructive' : props.className} disabled={pendente} aria-label={props.rotulo ?? (props.lixeira ? 'Excluir' : undefined)} title={props.lixeira ? 'Excluir' : undefined}
         onClick={() => (props.confirmar ? setPedindo(true) : executar())}>
-        {props.children}
+        {props.lixeira ? <Trash2 className="size-4" aria-hidden /> : props.children}
       </Button>
       {erro ? <span className="text-xs text-destructive" role="alert">{erro}</span> : null}
     </span>

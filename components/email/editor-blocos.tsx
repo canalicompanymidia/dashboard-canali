@@ -29,6 +29,16 @@ function Texto({ html, aoMudar }: { html: string; aoMudar: (html: string) => voi
   useEffect(() => {
     if (ref.current && ref.current.innerHTML !== html) ref.current.innerHTML = html
   }, [html])
+  const [link, setLink] = useState<string | null>(null)
+  const selecao = useRef<Range | null>(null)
+  const aplicarLink = () => {
+    const u = (link ?? '').trim()
+    setLink(null)
+    if (!/^(https?:\/\/|mailto:|%)/i.test(u)) return
+    const sel = window.getSelection()
+    if (selecao.current && sel) { sel.removeAllRanges(); sel.addRange(selecao.current) }
+    cmd('createLink', u)
+  }
   const cmd = (nome: string, valor?: string) => {
     ref.current?.focus()
     document.execCommand(nome, false, valor)
@@ -40,10 +50,17 @@ function Texto({ html, aoMudar }: { html: string; aoMudar: (html: string) => voi
         <button type="button" className={`${mini} font-bold`} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('bold')}>N</button>
         <button type="button" className={`${mini} italic`} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('italic')}>I</button>
         <button type="button" className={`${mini} underline`} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('underline')}>S</button>
-        <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => { const u = window.prompt('Endereço do link (https://...)'); if (u && /^(https?:\/\/|mailto:|%)/i.test(u.trim())) cmd('createLink', u.trim()) }}>Link</button>
+        <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => { const sel = window.getSelection(); selecao.current = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null; setLink('https://') }}>Link</button>
         <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('insertUnorderedList')}>Lista</button>
         <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('removeFormat')}>Limpar</button>
       </div>
+      {link != null ? (
+        <div className="flex gap-1.5">
+          <input autoFocus value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); aplicarLink() } }} aria-label="Endereço do link" placeholder="https://..." className={entrada} />
+          <button type="button" className={mini} onClick={aplicarLink}>Aplicar</button>
+          <button type="button" className={mini} onClick={() => setLink(null)}>Cancelar</button>
+        </div>
+      ) : null}
       <div ref={ref} contentEditable suppressContentEditableWarning role="textbox" aria-multiline aria-label="Texto do bloco"
         onInput={(e) => aoMudar(e.currentTarget.innerHTML)}
         onPaste={(e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')) }}
@@ -87,11 +104,13 @@ function Imagem({ b, mudar }: { b: Extract<Bloco, { tipo: 'imagem' }>; mudar: (p
 export function EditorBlocos({ blocos, aoMudar }: { blocos: Bloco[]; aoMudar: (b: Bloco[]) => void }) {
   const trocar = (i: number, parte: Partial<Bloco>) => aoMudar(blocos.map((b, j) => (j === i ? ({ ...b, ...parte } as Bloco) : b)))
   const mover = (i: number, d: -1 | 1) => { const n = [...blocos]; [n[i], n[i + d]] = [n[i + d], n[i]]; aoMudar(n) }
+  const [inserirEm, setInserirEm] = useState<number | null>(null)
 
   return (
     <div className="space-y-2">
       {blocos.map((b, i) => (
-        <div key={i} className="rounded-lg border border-border bg-background/40 p-2.5">
+        <div key={i} className="space-y-2">
+        <div className="rounded-lg border border-border bg-background/40 p-2.5">
           <div className="mb-2 flex items-center justify-between">
             <span className="rotulo">{ROTULOS[b.tipo]}</span>
             <span className="flex">
@@ -127,6 +146,17 @@ export function EditorBlocos({ blocos, aoMudar }: { blocos: Bloco[]; aoMudar: (b
           ) : b.tipo === 'html' ? (
             <textarea value={b.html} onChange={(e) => trocar(i, { html: e.target.value })} spellCheck={false} aria-label="HTML do bloco" placeholder="Cole o HTML deste trecho" className="h-32 w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring" />
           ) : null}
+        </div>
+        {i < blocos.length - 1 ? (
+          inserirEm === i ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TIPOS_DE_BLOCO.map((t) => <button key={t.tipo} type="button" className={mini} onClick={() => { aoMudar([...blocos.slice(0, i + 1), blocoPadrao(t.tipo), ...blocos.slice(i + 1)]); setInserirEm(null) }}>+ {t.rotulo}</button>)}
+              <button type="button" className={`${mini} border-transparent text-muted-foreground`} onClick={() => setInserirEm(null)}>Cancelar</button>
+            </div>
+          ) : (
+            <button type="button" aria-label="Inserir um bloco aqui" onClick={() => setInserirEm(i)} className="mx-auto flex h-6 w-full items-center justify-center rounded text-xs text-muted-foreground opacity-60 hover:bg-accent hover:opacity-100">+</button>
+          )
+        ) : null}
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-1.5 pt-1">

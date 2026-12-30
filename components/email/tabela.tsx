@@ -19,11 +19,35 @@ export function Quadro({ children, className }: { children: React.ReactNode; cla
   return <div className={cn('overflow-x-auto rounded-xl border border-border bg-card', className)}>{children}</div>
 }
 
-export const TH = 'px-4 py-2.5 text-left text-[11px] font-semibold tracking-[0.12em] uppercase text-muted-foreground whitespace-nowrap'
+export const TH = 'px-4 py-2.5 text-left text-xs font-semibold tracking-[0.1em] uppercase text-muted-foreground whitespace-nowrap'
 export const TD = 'px-4 py-2.5 border-t border-border align-middle'
 
-export function Vazio({ children }: { children: React.ReactNode }) {
-  return <p className="px-4 py-10 text-center text-sm text-muted-foreground">{children}</p>
+/** Estado vazio: o que falta e, na segunda linha, o primeiro passo. */
+export function Vazio({ children, dica }: { children: React.ReactNode; dica?: React.ReactNode }) {
+  return (
+    <div className="px-4 py-10 text-center text-sm">
+      <p className="text-muted-foreground">{children}</p>
+      {dica ? <p className="mt-1">{dica}</p> : null}
+    </div>
+  )
+}
+
+const TONS = {
+  verde: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  ambar: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  azul: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  vermelho: 'border-destructive/30 bg-destructive/10 text-destructive',
+  cinza: 'border-border text-muted-foreground',
+} as const
+const TOM_DO_STATUS: Record<string, keyof typeof TONS> = {
+  ativa: 'verde', ativo: 'verde', enviada: 'verde', concluida: 'verde',
+  ensaio: 'ambar', agendada: 'azul', enviando: 'azul',
+  pausada: 'vermelho', erro: 'vermelho',
+  rascunho: 'cinza', cancelada: 'cinza', inativa: 'cinza', inativo: 'cinza', encerrada: 'cinza',
+}
+/** Selo de status: a cor ajuda, mas o texto sempre diz o estado. */
+export function Selo({ status, tom, children }: { status?: string; tom?: keyof typeof TONS; children: React.ReactNode }) {
+  return <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap', TONS[tom ?? TOM_DO_STATUS[status ?? ''] ?? 'cinza'])}>{children}</span>
 }
 
 /** Paginação por link: funciona sem JavaScript e o endereço pode ser compartilhado. */
