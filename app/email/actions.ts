@@ -726,3 +726,34 @@ export async function enviarTesteAvulso(m: { assunto: string; pre_cabecalho: str
   if (!r.ok) return falha(`O provedor recusou o envio (${r.status}): ${r.erro}`)
   return { ok: true }
 }
+
+/* ---------- modelos de e-mail ---------- */
+
+export async function salvarModelo(nomeBruto: string, htmlBruto: string, blocosBrutos: unknown): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(nomeBruto, 120)
+  if (!nome) return falha('Dê um nome ao modelo.')
+  const blocos = blocosBrutos == null ? null : normalizarBlocos(blocosBrutos)
+  const html = blocos ? blocosParaHtml(blocos) : typeof htmlBruto === 'string' ? htmlBruto.slice(0, 400_000) : ''
+  if (!html.trim()) return falha('O e-mail está vazio.')
+  const { data, error } = await s.db.from('em_modelos').insert({ nome, html, blocos, criado_por: s.colab.email }).select('id').single()
+  if (error) return falha('Não foi possível salvar o modelo.')
+  return { ok: true, id: data.id as number }
+}
+
+export async function carregarModelo(id: number): Promise<{ ok: true; html: string; blocos: unknown } | { ok: false; erro: string }> {
+  const s = await entrar()
+  if (s.erro !== undefined) return { ok: false, erro: s.erro }
+  const { data } = await s.db.from('em_modelos').select('html,blocos').eq('id', id).maybeSingle()
+  if (!data) return { ok: false, erro: 'Modelo não encontrado.' }
+  return { ok: true, html: data.html as string, blocos: data.blocos }
+}
+
+export async function excluirModelo(id: number): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_modelos').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir o modelo.')
+  return { ok: true }
+}

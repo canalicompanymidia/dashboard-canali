@@ -55,6 +55,8 @@ export function personalizar(texto: string, d: Destinatario, campos: CampoVar[],
   const valores: Record<string, string> = {
     FIRSTNAME: d.nome, LASTNAME: d.sobrenome, FULLNAME: [d.nome, d.sobrenome].filter(Boolean).join(' '),
     EMAIL: d.email, PHONE: d.telefone, 'SENDER-INFO-SINGLELINE': ENDERECO_POSTAL, 'SENDER-INFO': ENDERECO_POSTAL,
+    // Data de hoje no horário de Brasília, como se lê no Brasil.
+    TODAY: new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date()),
   }
   for (const c of campos) valores[c.variavel.toUpperCase()] = d.campos?.[String(c.id)] ?? ''
   return texto.replace(/%([A-Za-z0-9_-]{2,60})%/g, (tudo, nome: string) => {

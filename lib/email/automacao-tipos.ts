@@ -16,7 +16,7 @@ export type Gatilho = {
 
 export type Passo = {
   id: string
-  tipo: 'email' | 'esperar' | 'se' | 'tag_add' | 'tag_rem' | 'lista_add' | 'lista_rem' | 'campo' | 'webhook' | 'iniciar' | 'encerrar_outra' | 'ir_para' | 'fim' | 'objetivo'
+  tipo: 'email' | 'esperar' | 'se' | 'tag_add' | 'tag_rem' | 'lista_add' | 'lista_rem' | 'campo' | 'webhook' | 'iniciar' | 'encerrar_outra' | 'ir_para' | 'fim' | 'objetivo' | 'planilha'
   // email
   assunto?: string
   pre_cabecalho?: string
@@ -63,6 +63,7 @@ export const TIPOS_DE_PASSO: { tipo: Passo['tipo']; rotulo: string; grupo: strin
   { tipo: 'lista_rem', rotulo: 'Cancelar inscrição de uma lista', grupo: 'Contatos' },
   { tipo: 'campo', rotulo: 'Atualize um contato', grupo: 'Contatos' },
   { tipo: 'webhook', rotulo: 'Webhook', grupo: 'Integrações' },
+  { tipo: 'planilha', rotulo: 'Adicionar linha no Google Sheets', grupo: 'Integrações' },
 ]
 export const ROTULO_DO_PASSO: Record<string, string> = Object.fromEntries(TIPOS_DE_PASSO.map((t) => [t.tipo, t.rotulo]))
 
@@ -182,6 +183,13 @@ export function normalizarPassos(bruto: unknown, nivel = 0, vistos = new Set<str
         const r = normalizarCondicoes(p.condicoes)
         if ('erro' in r) return falta(r.erro)
         passos.push({ id, tipo: 'objetivo', texto: txt(p.texto, 160), condicoes: r.def })
+        break
+      }
+      case 'planilha': {
+        // url = endereço (ou id) da planilha; texto = nome da aba.
+        const url = txt(p.url, 500)
+        if (!/\/spreadsheets\/d\/[A-Za-z0-9_-]{20,}/.test(url) && !/^[A-Za-z0-9_-]{20,}$/.test(url)) return falta('cole o endereço da planilha do Google.')
+        passos.push({ id, tipo: 'planilha', url, texto: txt(p.texto, 100) })
         break
       }
       case 'webhook': {

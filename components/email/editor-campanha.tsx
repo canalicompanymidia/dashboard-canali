@@ -7,6 +7,7 @@ import { contarDestinatarios, enviarCampanha, enviarTeste, salvarCampanha, type 
 import { SeletorTags } from '@/components/email/construtor-segmento'
 import { EditorBlocos } from '@/components/email/editor-blocos'
 import { useAvisoDeSaida } from '@/components/email/escolha'
+import { Modelos, type ModeloItem } from '@/components/email/modelos'
 import { Button } from '@/components/ui/button'
 import { blocoPadrao, blocosParaHtml, normalizarBlocos, type Bloco } from '@/lib/email/blocos'
 
@@ -32,7 +33,7 @@ function Campo({ rotulo, children, ajuda }: { rotulo: string; children: React.Re
   )
 }
 
-export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agendadaPara: string; listas: Item[]; segmentos: Item[]; variaveis: string[]; meuEmail: string; destinatarios: number | null }) {
+export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agendadaPara: string; listas: Item[]; segmentos: Item[]; variaveis: string[]; meuEmail: string; destinatarios: number | null; modelos: ModeloItem[] }) {
   const router = useRouter()
   // Campanha nova (sem conteúdo) já abre no editor de blocos.
   const [d, setD] = useState<DadosCampanha>(() => {
@@ -122,6 +123,7 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
       </Secao>
 
       <Secao titulo="Conteúdo">
+        <Modelos modelos={props.modelos} atual={{ html: d.html, blocos: d.blocos }} temConteudo={Boolean(d.html.trim())} aoUsar={(m) => mudar({ blocos: normalizarBlocos(m.blocos), html: m.html })} />
         <div className="grid items-start gap-3 lg:grid-cols-2">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5 text-sm">

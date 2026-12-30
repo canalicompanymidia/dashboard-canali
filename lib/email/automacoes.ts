@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { achatar, indexar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
 import { enviadosHoje, enviarUm, lerConfigEnvio, montar, type CampoVar } from '@/lib/email/envio'
+import { acrescentarLinha, idDaPlanilha } from '@/lib/email/planilhas'
 import { entregarWebhooks, urlSegura } from '@/lib/email/webhooks'
 
 /**
@@ -230,6 +231,15 @@ async function andar(db: SupabaseClient, a: Automacao, x: Execucao, c: Contato, 
         } catch (e) {
           registrar(p.id, 'falha', e instanceof Error ? e.message : 'sem resposta')
         }
+        atual = no.prox
+        break
+      }
+      case 'planilha': {
+        if (ensaio) { registrar(p.id, 'ensaio', 'adicionaria uma linha na planilha'); atual = no.prox; break }
+        const planilha = idDaPlanilha(p.url ?? '')
+        const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())
+        const falhou = planilha ? await acrescentarLinha(planilha, p.texto ?? '', [quando, c.email, c.nome, c.sobrenome, c.telefone]) : 'endereço da planilha inválido'
+        registrar(p.id, falhou ? 'falha' : 'feito', falhou ?? '')
         atual = no.prox
         break
       }

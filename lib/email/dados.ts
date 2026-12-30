@@ -285,3 +285,10 @@ export async function getAtividadeDoContato(id: number): Promise<AtividadeDoCont
     automacoes: ((x.data ?? []) as unknown as X[]).map((v) => ({ id: v.id, automacao_id: v.automacao_id, nome: v.em_automacoes?.nome ?? '', status: v.status, ensaio: v.ensaio, entrou_em: v.entrou_em })),
   }
 }
+
+export async function getModelos(): Promise<{ id: number; nome: string }[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const { data } = await db.from('em_modelos').select('id,nome').order('nome').limit(300)
+  return (data ?? []) as { id: number; nome: string }[]
+}

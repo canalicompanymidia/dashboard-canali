@@ -7,7 +7,7 @@ import { BotaoAcao, DialogoForm } from '@/components/email/dialogo-form'
 import { Cabecalho, Quadro, Selo, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { ROTULO_DO_PASSO, achatar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
-import { getAutomacao, getAutomacoes, getCampos, getEmailsParaCondicao, getListas, getNomesDeTags, getSegmentos } from '@/lib/email/dados'
+import { getAutomacao, getAutomacoes, getCampos, getEmailsParaCondicao, getModelos, getListas, getNomesDeTags, getSegmentos } from '@/lib/email/dados'
 import { fDataHora, fNum } from '@/lib/email/formato'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +19,7 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
   const { id: bruto } = await params
   if (!/^\d+$/.test(bruto)) notFound()
   const id = Number(bruto)
-  const [a, tags, listas, campos, segmentos, automacoes, emails] = await Promise.all([getAutomacao(id), getNomesDeTags(), getListas(), getCampos(), getSegmentos(), getAutomacoes(), getEmailsParaCondicao()])
+  const [a, tags, listas, campos, segmentos, automacoes, emails, modelos] = await Promise.all([getAutomacao(id), getNomesDeTags(), getListas(), getCampos(), getSegmentos(), getAutomacoes(), getEmailsParaCondicao(), getModelos()])
   if (!a) notFound()
   const passos = (a.passos ?? []) as Passo[]
   const planos = achatar(passos)
@@ -45,7 +45,7 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
       <ConstrutorAutomacao
         key={a.atualizado_em}
         id={id} nome={a.nome} status={a.status} gatilhos={(a.gatilhos ?? []) as Gatilho[]} passos={passos}
-        admin={colab.papel === 'admin'} resumo={a.resumo} emails={emails}
+        admin={colab.papel === 'admin'} resumo={a.resumo} emails={emails} modelos={modelos}
         tags={tags} listas={listas.map((l) => ({ id: l.id, nome: l.nome }))}
         campos={campos.map((c) => ({ id: c.id, nome: c.nome, opcoes: c.opcoes ?? [] }))}
         segmentos={segmentos.map((s) => ({ id: s.id, nome: s.nome }))}

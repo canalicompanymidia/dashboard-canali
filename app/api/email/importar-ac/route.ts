@@ -4,6 +4,7 @@ import { safeCompare } from '@/lib/crypto'
 import { acConfigurada } from '@/lib/email/ac'
 import { capturarAutomacoes } from '@/lib/email/capturar-ac'
 import { converterAutomacoes } from '@/lib/email/converter-ac'
+import { copiarImagens } from '@/lib/email/imagens-ac'
 import { lerEstado, rodarEspelho, rodarImportacao } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -41,7 +42,10 @@ export async function GET(request: Request) {
     await capturarAutomacoes(db, sobra - 4_000)
     // Cópia completa: converte para o formato do Hub (uma vez por versão do conversor).
     const resto = 52_000 - (Date.now() - inicio)
-    if (resto > 5_000) await converterAutomacoes(db, resto - 3_000)
+    // As imagens dos e-mails vêm antes da conversão, que troca os endereços.
+    const imagens = resto > 8_000 ? await copiarImagens(db, resto - 6_000) : null
+    const sobrou = 52_000 - (Date.now() - inicio)
+    if (imagens?.terminou_em && sobrou > 5_000) await converterAutomacoes(db, sobrou - 3_000)
   }
   return NextResponse.json({
     ok: !estado.erro && !espelho?.erro, fase: estado.fase, contatos: estado.contatos, bloqueios: estado.bloqueios, erro: estado.erro,

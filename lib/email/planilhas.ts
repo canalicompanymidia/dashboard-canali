@@ -22,10 +22,10 @@ export function contaDoGoogle(): Conta | null {
   }
 }
 
-async function token(conta: Conta): Promise<string> {
+async function token(conta: Conta, escrita = false): Promise<string> {
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const agora = Math.floor(Date.now() / 1000)
-  const base = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: conta.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets.readonly', aud: 'https://oauth2.googleapis.com/token', iat: agora, exp: agora + 3000 })}`
+  const base = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: conta.client_email, scope: escrita ? 'https://www.googleapis.com/auth/spreadsheets' : 'https://www.googleapis.com/auth/spreadsheets.readonly', aud: 'https://oauth2.googleapis.com/token', iat: agora, exp: agora + 3000 })}`
   const assinatura = createSign('RSA-SHA256').update(base).sign(conta.private_key, 'base64url')
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -117,4 +117,25 @@ export async function sincronizarPlanilhas(db: SupabaseClient, prazoMs: number, 
     feitas++
   }
   return { feitas, motivo: 'ok' }
+}
+
+/**
+ * Acrescenta uma linha no fim de uma aba (ação das automações). A planilha
+ * precisa estar compartilhada como EDITOR com a conta de serviço.
+ * Devolve null quando deu certo, ou o motivo da falha.
+ */
+export async function acrescentarLinha(planilhaId: string, aba: string, valores: string[]): Promise<string | null> {
+  const conta = contaDoGoogle()
+  if (!conta) return 'a conta de serviço do Google não está cadastrada'
+  try {
+    const acesso = await token(conta, true)
+    const intervalo = encodeURIComponent(aba ? `'${aba.replace(/'/g, "''")}'!A1` : 'A1')
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${planilhaId}/values/${intervalo}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST', headers: { Authorization: `Bearer ${acesso}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [valores] }), signal: AbortSignal.timeout(15_000),
+    })
+    if (res.ok) return null
+    return res.status === 403 || res.status === 404 ? 'sem permissão: compartilhe a planilha como Editor com a conta de serviço' : `o Google respondeu ${res.status}`
+  } catch (e) {
+    return e instanceof Error ? e.message.slice(0, 200) : 'sem resposta'
+  }
 }

@@ -2,12 +2,13 @@
 
 import { Fragment, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowUp, Clock, CornerDownRight, Flag, GitBranch, List, Mail, Play, Plus, Square, Tag, Target, Trash2, UserCog, Webhook, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Clock, CornerDownRight, Flag, GitBranch, List, Mail, Play, Plus, Sheet, Square, Tag, Target, Trash2, UserCog, Webhook, Zap } from 'lucide-react'
 
 import { enviarTesteAvulso, salvarAutomacao } from '@/app/email/actions'
 import { EditorCondicoes, type Opcoes } from '@/components/email/construtor-segmento'
 import { EditorBlocos } from '@/components/email/editor-blocos'
 import { EscolhaComBusca, useAvisoDeSaida } from '@/components/email/escolha'
+import { Modelos, type ModeloItem } from '@/components/email/modelos'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -16,7 +17,7 @@ import { blocosParaHtml, type Bloco } from '@/lib/email/blocos'
 import type { ResumoAutomacao } from '@/lib/email/dados'
 
 type Item = { id: number; nome: string }
-type Ctx = Opcoes & { automacoes: Item[]; resumo: ResumoAutomacao; todos: Passo[]; editar: (id: string) => void; arrastando: string | null; arrastar: (id: string | null) => void; soltar: (pai: string | null, ramo: 'sim' | 'nao' | null, indice: number) => void }
+type Ctx = Opcoes & { automacoes: Item[]; resumo: ResumoAutomacao; todos: Passo[]; editar: (id: string) => void; modelos: ModeloItem[]; arrastando: string | null; arrastar: (id: string | null) => void; soltar: (pai: string | null, ramo: 'sim' | 'nao' | null, indice: number) => void }
 
 const entrada = 'h-9 min-w-0 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring'
 const icone = 'flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30'
@@ -34,7 +35,7 @@ function Escolher({ valor, itens, aoMudar, vazio, rotulo }: { valor?: number; it
   )
 }
 
-function Email({ p, mudar }: { p: Passo; mudar: (parte: Partial<Passo>) => void }) {
+function Email({ p, mudar, modelos }: { p: Passo; mudar: (parte: Partial<Passo>) => void; modelos: ModeloItem[] }) {
   const [para, setPara] = useState('')
   const [teste, setTeste] = useState<string | null>(null)
   const [enviando, iniciar] = useTransition()
@@ -53,6 +54,7 @@ function Email({ p, mudar }: { p: Passo; mudar: (parte: Partial<Passo>) => void 
             <input value={p.remetente_nome ?? ''} onChange={(e) => mudar({ remetente_nome: e.target.value })} placeholder="Nome do remetente" aria-label="Nome do remetente" className={entrada} />
             <input type="email" value={p.remetente_email ?? ''} onChange={(e) => mudar({ remetente_email: e.target.value })} placeholder="E-mail do remetente" aria-label="E-mail do remetente" className={entrada} />
           </div>
+          <Modelos modelos={modelos} atual={{ html: p.html ?? '', blocos: p.blocos ?? null }} temConteudo={Boolean((p.html ?? '').trim())} aoUsar={(m) => mudar({ html: m.html, blocos: (m.blocos as Bloco[] | null) ?? null })} />
           <div className="grid items-start gap-3 lg:grid-cols-2">
             {blocos ? (
               <div className="space-y-2">
@@ -84,7 +86,7 @@ function Email({ p, mudar }: { p: Passo; mudar: (parte: Partial<Passo>) => void 
 
 function Corpo({ p, mudar, ctx }: { p: Passo; mudar: (parte: Partial<Passo>) => void; ctx: Ctx }) {
   switch (p.tipo) {
-    case 'email': return <Email p={p} mudar={mudar} />
+    case 'email': return <Email p={p} mudar={mudar} modelos={ctx.modelos} />
     case 'esperar':
       return (
         <div className="space-y-2">
@@ -139,6 +141,14 @@ function Corpo({ p, mudar, ctx }: { p: Passo; mudar: (parte: Partial<Passo>) => 
           <input value={p.texto ?? ''} onChange={(e) => mudar({ texto: e.target.value })} placeholder="Novo valor (em branco apaga)" aria-label="Novo valor" className={`${entrada} flex-1 basis-48`} />
         </div>
       )
+    case 'planilha':
+      return (
+        <div className="space-y-2">
+          <input value={p.url ?? ''} onChange={(e) => mudar({ url: e.target.value })} placeholder="Endereço da planilha (docs.google.com/spreadsheets/d/...)" aria-label="Endereço da planilha" className={`${entrada} w-full`} />
+          <input value={p.texto ?? ''} onChange={(e) => mudar({ texto: e.target.value })} placeholder="Aba (em branco = primeira)" aria-label="Aba" className={`${entrada} w-full max-w-xs`} />
+          <p className="text-xs text-muted-foreground">Acrescenta uma linha com: data e hora, e-mail, nome, sobrenome e telefone. A planilha precisa estar compartilhada como Editor com a conta de serviço do Google.</p>
+        </div>
+      )
     case 'webhook': return <input value={p.url ?? ''} onChange={(e) => mudar({ url: e.target.value })} placeholder="https://..." aria-label="Endereço do webhook" className={`${entrada} w-full`} />
     case 'ir_para':
       return (
@@ -167,6 +177,7 @@ function resumo(p: Passo, ctx: Ctx): string {
     case 'iniciar': case 'encerrar_outra': return nome(ctx.automacoes)
     case 'campo': return `${nome(ctx.campos)} = ${p.texto || '(em branco)'}`
     case 'webhook': return (p.url ?? '').replace(/^https:\/\//, '').split(/[/?]/)[0] || 'informe o endereço'
+    case 'planilha': return p.texto ? `aba ${p.texto}` : p.url ? 'primeira aba' : 'informe a planilha'
     case 'objetivo': return p.texto || 'sem nome'
     case 'ir_para': { const i = ctx.todos.findIndex((x) => x.id === p.destino); return i === -1 ? 'escolha o destino' : `passo ${i + 1}` }
     default: return ''
@@ -187,6 +198,7 @@ const VISUAL: Record<string, { Icone: typeof Mail; cor: string }> = {
   encerrar_outra: { Icone: Square, cor: 'bg-foreground/10 text-foreground' },
   ir_para: { Icone: CornerDownRight, cor: 'bg-foreground/10 text-foreground' },
   fim: { Icone: Flag, cor: 'bg-foreground/10 text-foreground' },
+  planilha: { Icone: Sheet, cor: 'bg-green-500/15 text-green-600 dark:text-green-400' },
   objetivo: { Icone: Target, cor: 'bg-orange-500/15 text-orange-600 dark:text-orange-400' },
 }
 
@@ -322,7 +334,7 @@ function moverPasso(ps: Passo[], id: string, pai: string | null, ramo: 'sim' | '
   return emNo(sem)
 }
 
-export function ConstrutorAutomacao(props: { id: number; nome: string; status: string; gatilhos: Gatilho[]; passos: Passo[]; admin: boolean; resumo: ResumoAutomacao; automacoes: Item[] } & Opcoes) {
+export function ConstrutorAutomacao(props: { id: number; nome: string; status: string; gatilhos: Gatilho[]; passos: Passo[]; admin: boolean; resumo: ResumoAutomacao; automacoes: Item[]; modelos?: ModeloItem[] } & Opcoes) {
   const router = useRouter()
   const [nome, setNome] = useState(props.nome)
   const [status, setStatus] = useState(props.status)
@@ -340,7 +352,7 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
   useAvisoDeSaida(sujo)
   const todos = achatar(passos)
   const emails = [...todos.filter((p) => p.tipo === 'email').map((p) => ({ id: `p:${p.id}`, nome: `Passo ${todos.indexOf(p) + 1}: ${p.assunto || 'sem assunto'}` })), ...(props.emails ?? [])]
-  const ctx: Ctx = { emails, tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) }, arrastando, arrastar: setArrastando,
+  const ctx: Ctx = { modelos: props.modelos ?? [], emails, tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) }, arrastando, arrastar: setArrastando,
     soltar: (pai, ramo, indice) => { const id = arrastando; setArrastando(null); if (id) setPassos((ps) => moverPasso(ps, id, pai, ramo, indice)) } }
   const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : t === 'campo' ? props.campos : [])
   const semAlvo = (t: Gatilho['tipo']) => t === 'abriu' || t === 'clicou'

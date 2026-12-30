@@ -6,7 +6,7 @@ import { BotaoAcao } from '@/components/email/dialogo-form'
 import { EditorCampanha } from '@/components/email/editor-campanha'
 import { Cabecalho, Quadro, Selo, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
-import { FILTROS_DE_ENVIO, STATUS_CAMPANHA, getCampanha, getCampos, getEnviosDaCampanha, getLinksDaCampanha, getListas, getResumoDaCampanha, getSegmentos } from '@/lib/email/dados'
+import { FILTROS_DE_ENVIO, STATUS_CAMPANHA, getCampanha, getCampos, getEnviosDaCampanha, getLinksDaCampanha, getListas, getModelos, getResumoDaCampanha, getSegmentos } from '@/lib/email/dados'
 import { fDataHora, fNum } from '@/lib/email/formato'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -28,8 +28,8 @@ export default async function CampanhaPage({ params, searchParams }: { params: P
 
   if (k.status === 'rascunho' || k.status === 'agendada') {
     const db = getSupabaseAdminClient()
-    const [listas, segmentos, campos, conta] = await Promise.all([
-      getListas(), getSegmentos(), getCampos(),
+    const [modelos, listas, segmentos, campos, conta] = await Promise.all([
+      getModelos(), getListas(), getSegmentos(), getCampos(),
       db && k.listas.length ? db.rpc('em_destinatarios_contar', { p_listas: k.listas, p_segmento: k.segmento_id }) : null,
     ])
     return (
@@ -49,6 +49,7 @@ export default async function CampanhaPage({ params, searchParams }: { params: P
           segmentos={segmentos.map((s) => ({ id: s.id, nome: s.nome }))}
           variaveis={campos.map((c) => c.variavel)}
           meuEmail={colab.email}
+          modelos={modelos}
           destinatarios={conta && !conta.error ? Number(conta.data) : null}
         />
       </>

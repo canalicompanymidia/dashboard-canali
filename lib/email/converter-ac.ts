@@ -3,6 +3,7 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { Gatilho, Passo } from '@/lib/email/automacao-tipos'
+import { imagensHospedadas, lerMapaDeImagens, trocarImagens } from '@/lib/email/imagens-ac'
 import type { Cond, Definicao } from '@/lib/email/segmento-tipos'
 
 /**
@@ -21,6 +22,8 @@ type Mapas = {
   autoPorAc: Map<string, number>; segmentos: Map<string, SegAc>
   /** Mensagem ou campanha da ActiveCampaign → passo de e-mail no Hub ("b<id do bloco>"). */
   passoPorMensagem: Map<string, string>; passoPorCampanha: Map<string, string>
+  /** Imagem hospedada na ActiveCampaign → cópia no Hub. */
+  imagens: Map<string, string>
 }
 
 const obj = (p: unknown): Record<string, unknown> => (p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {})
@@ -147,7 +150,11 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
         case 'send': {
           const msg = mensagens.get(String(p.campaignid))
           if (!msg?.html) pend.push(`E-mail "${String(p.emailname ?? msg?.subject ?? p.campaignid)}": o conteúdo não veio da ActiveCampaign.`)
-          varios([{ id, tipo: 'email', assunto: msg?.subject ?? String(p.emailname ?? ''), pre_cabecalho: msg?.preheader_text ?? '', remetente_nome: msg?.fromname || 'Cassio Canali', remetente_email: (msg?.fromemail || 'contato@cassiocanali.com.br').toLowerCase(), html: msg?.html ?? '', blocos: null }])
+          const html = trocarImagens(msg?.html ?? '', m.imagens)
+          if (imagensHospedadas(html).length) pend.push(`E-mail "${msg?.subject ?? ''}": tem imagem que não pôde ser copiada da ActiveCampaign; troque a imagem.`)
+          // Remetente com etiqueta da conta (%ACCT_OWNER_EMAIL%) vira o remetente padrão.
+          const de = (msg?.fromemail ?? '').toLowerCase()
+          varios([{ id, tipo: 'email', assunto: msg?.subject ?? String(p.emailname ?? ''), pre_cabecalho: msg?.preheader_text ?? '', remetente_nome: (msg?.fromname ?? '').includes('%') || !msg?.fromname ? 'Cassio Canali' : msg.fromname, remetente_email: /^[^\s@%|]+@[^\s@%|]+\.[^\s@%|]+$/.test(de) ? de : 'contato@cassiocanali.com.br', html, blocos: null }])
           break
         }
         case 'addtag': case 'removetag': {
@@ -189,7 +196,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
         }
         case 'goto': varios([{ id, tipo: 'ir_para', destino: `b${String(p.goto)}` }]); break
         case 'goal': varios([{ id, tipo: 'objetivo', texto: String(p.name ?? '').slice(0, 160), condicoes: condicoes(p.segmentid, m, pend, `Objetivo "${String(p.name ?? '')}"`) }]); break
-        case 'layer': pend.push(`Ação de integração "${String(p.title ?? '')}": refazer no Hub (integrações).`); break
+        case 'layer': pend.push(`Ação "${String(p.title ?? '')}": adicione no lugar a ação "Adicionar linha no Google Sheets" com o endereço da planilha.`); break
         default: pend.push(`Bloco "${b.type}" não tem equivalente no Hub e foi deixado de fora.`)
       }
     }
@@ -245,7 +252,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
 
 export type EstadoConversao = { versao: number; cursor: number; convertidas: number; com_pendencia: number; puladas: number; erro: string | null; terminou_em: string | null }
 /** Aumente para o cron refazer a conversão do zero. */
-export const VERSAO_DO_CONVERSOR = 3
+export const VERSAO_DO_CONVERSOR = 4
 
 export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): Promise<EstadoConversao | null> {
   const inicio = Date.now()
@@ -306,7 +313,7 @@ export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): 
       listaPorAc: new Map(listas.filter((l) => l.ac_id != null).map((l) => [String(l.ac_id), l.id])),
       campoPorAc: new Map(campos.filter((c) => c.ac_id != null).map((c) => [String(c.ac_id), c.id])),
       autoPorAc: new Map([...noHub].map(([ac, x]) => [ac, x.id])),
-      passoPorMensagem, passoPorCampanha,
+      passoPorMensagem, passoPorCampanha, imagens: await lerMapaDeImagens(db),
       segmentos: new Map(((segs ?? []) as { ac_id: string; dados: { v2?: { data?: { attributes?: SegAc }[] } } }[]).map((s) => [s.ac_id, s.dados.v2?.data?.[0]?.attributes ?? {}])),
     }
 
