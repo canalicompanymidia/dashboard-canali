@@ -29,7 +29,7 @@ function Sel(p: { valor: string; opcoes: Opcao[]; aoMudar: (v: string) => void; 
 }
 
 /** Escolha de várias tags: busca + caixas de marcar. A lista tem centenas de tags. */
-function SeletorTags({ tags, ids, aoMudar }: { tags: Item[]; ids: number[]; aoMudar: (ids: number[]) => void }) {
+export function SeletorTags({ tags, ids, aoMudar, nome = 'tag' }: { tags: Item[]; ids: number[]; aoMudar: (ids: number[]) => void; nome?: string }) {
   const [busca, setBusca] = useState('')
   const marcadas = useMemo(() => new Set(ids), [ids])
   const termo = busca.trim().toLowerCase()
@@ -42,11 +42,11 @@ function SeletorTags({ tags, ids, aoMudar }: { tags: Item[]; ids: number[]; aoMu
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" className={`${entrada} flex-1 basis-40 text-left ${ids.length ? '' : 'text-muted-foreground'}`}>
-          {ids.length === 0 ? 'Escolher tags' : ids.length === 1 ? (tags.find((t) => t.id === ids[0])?.nome ?? '1 tag') : `${ids.length} tags`}
+          {ids.length === 0 ? `Escolher ${nome}s` : ids.length === 1 ? (tags.find((t) => t.id === ids[0])?.nome ?? `1 ${nome}`) : `${ids.length} ${nome}s`}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-2">
-        <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Pesquisar tag" aria-label="Pesquisar tag" className={`${entrada} mb-2 w-full`} />
+        <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={`Pesquisar ${nome}`} aria-label={`Pesquisar ${nome}`} className={`${entrada} mb-2 w-full`} />
         <ul className="max-h-64 overflow-y-auto">
           {visiveis.map((t) => (
             <li key={t.id}>
@@ -56,7 +56,7 @@ function SeletorTags({ tags, ids, aoMudar }: { tags: Item[]; ids: number[]; aoMu
               </label>
             </li>
           ))}
-          {!visiveis.length ? <li className="px-2 py-3 text-sm text-muted-foreground">Nenhuma tag encontrada.</li> : null}
+          {!visiveis.length ? <li className="px-2 py-3 text-sm text-muted-foreground">Nada encontrado.</li> : null}
         </ul>
         {ids.length ? (
           <div className="mt-2 flex items-center justify-between border-t border-border pt-2 text-xs text-muted-foreground">

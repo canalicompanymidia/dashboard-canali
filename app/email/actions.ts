@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { getColaborador, type Colaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
 import { ESTADO_INICIAL, gravarEstado, lerEstado } from '@/lib/email/importar-ac'
+import { enviarUm, gravarConfigEnvio, lerConfigEnvio, montar, type CampoVar } from '@/lib/email/envio'
 import { normalizar } from '@/lib/email/segmento-tipos'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -329,4 +330,148 @@ export async function concluirImportacao(): Promise<void> {
   revalidatePath('/email/contatos')
   revalidatePath('/email/listas')
   revalidatePath('/email/tags')
+}
+
+/* ---------- campanhas ---------- */
+
+export type DadosCampanha = {
+  nome: string; assunto: string; pre_cabecalho: string; remetente_nome: string; remetente_email: string; responder_para: string
+  html: string; listas: number[]; segmento_id: number | null
+}
+const idsValidos = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100) : [])
+
+export async function criarCampanha(d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  if (!nome) return falha('Dê um nome à campanha.')
+  const { data, error } = await s.db.from('em_campanhas').insert({ nome, criado_por: s.colab.email }).select('id').single()
+  if (error) return falha('Não foi possível criar.')
+  revalidatePath('/email/campanhas')
+  return { ok: true, id: data.id as number }
+}
+
+export async function salvarCampanha(id: number, d: DadosCampanha): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  if (!nome) return falha('Dê um nome à campanha.')
+  const remetente = limpo(d.remetente_email, 254).toLowerCase()
+  const responder = limpo(d.responder_para, 254).toLowerCase()
+  if (!EMAIL.test(remetente)) return falha('O e-mail do remetente não é válido.')
+  if (responder && !EMAIL.test(responder)) return falha('O e-mail de resposta não é válido.')
+  const html = typeof d.html === 'string' ? d.html.slice(0, 400_000) : ''
+  const { data, error } = await s.db.from('em_campanhas').update({
+    nome, assunto: limpo(d.assunto, 300), pre_cabecalho: limpo(d.pre_cabecalho, 300), remetente_nome: limpo(d.remetente_nome, 120),
+    remetente_email: remetente, responder_para: responder, html, listas: idsValidos(d.listas),
+    segmento_id: Number.isInteger(d.segmento_id) && (d.segmento_id as number) > 0 ? d.segmento_id : null, atualizado_em: new Date().toISOString(),
+  }).eq('id', id).in('status', ['rascunho', 'agendada']).select('id')
+  if (error) return falha('Não foi possível salvar.')
+  if (!data?.length) return falha('Esta campanha já saiu e não pode mais ser alterada.')
+  revalidatePath('/email/campanhas')
+  revalidatePath(`/email/campanhas/${id}`)
+  return { ok: true, id }
+}
+
+export async function contarDestinatarios(listas: number[], segmento: number | null): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data, error } = await s.db.rpc('em_destinatarios_contar', { p_listas: idsValidos(listas), p_segmento: Number.isInteger(segmento) ? segmento : null })
+  if (error) return falha('Não foi possível calcular.')
+  return { ok: true, n: Number(data) }
+}
+
+export async function enviarTeste(id: number, para: string): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const email = limpo(para, 254).toLowerCase()
+  if (!EMAIL.test(email)) return falha('Informe um e-mail válido para o teste.')
+  const { data: k } = await s.db.from('em_campanhas').select('assunto,pre_cabecalho,html,remetente_nome,remetente_email,responder_para').eq('id', id).maybeSingle()
+  if (!k) return falha('Campanha não encontrada.')
+  if (!k.html.trim()) return falha('Escreva o conteúdo do e-mail antes de testar.')
+  const [{ data: contato }, { data: campos }] = await Promise.all([
+    s.db.from('em_contatos').select('nome,sobrenome,telefone,campos').eq('email', email).maybeSingle(),
+    s.db.from('em_campos').select('id,variavel'),
+  ])
+  const pronto = montar({ ...k, assunto: `[Teste] ${k.assunto}` }, { email, nome: contato?.nome || s.colab.nome?.split(' ')[0] || '', sobrenome: contato?.sobrenome ?? '', telefone: contato?.telefone ?? '', campos: (contato?.campos as Record<string, string>) ?? {} }, (campos ?? []) as CampoVar[], null)
+  const r = await enviarUm(pronto)
+  if (!r.ok) return falha(`O provedor recusou o envio (${r.status}): ${r.erro}`)
+  return { ok: true }
+}
+
+/** `quando` vazio envia agora; preenchido (AAAA-MM-DDTHH:MM, horário de Brasília) agenda. */
+export async function enviarCampanha(id: number, quando: string): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data: k } = await s.db.from('em_campanhas').select('assunto,html,listas,segmento_id,status').eq('id', id).maybeSingle()
+  if (!k) return falha('Campanha não encontrada.')
+  if (!['rascunho', 'agendada'].includes(k.status)) return falha('Esta campanha já saiu.')
+  if (!k.assunto.trim()) return falha('Falta a linha de assunto.')
+  if (!k.html.trim()) return falha('Falta o conteúdo do e-mail.')
+  if (!k.listas?.length) return falha('Escolha pelo menos uma lista.')
+  const conta = await s.db.rpc('em_destinatarios_contar', { p_listas: k.listas, p_segmento: k.segmento_id })
+  if (conta.error) return falha('Não foi possível calcular os destinatários.')
+  if (Number(conta.data) === 0) return falha('Nenhum contato ativo corresponde a esses destinatários.')
+
+  if (quando) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(quando)) return falha('Data de agendamento inválida.')
+    const em = new Date(`${quando}:00-03:00`)
+    if (Number.isNaN(em.getTime()) || em.getTime() < Date.now() + 60_000) return falha('Escolha um horário no futuro.')
+    const { error } = await s.db.from('em_campanhas').update({ status: 'agendada', agendada_para: em.toISOString(), atualizado_em: new Date().toISOString() }).eq('id', id)
+    if (error) return falha('Não foi possível agendar.')
+  } else {
+    const { error } = await s.db.rpc('em_campanha_enfileirar', { p_id: id })
+    if (error) return falha('Não foi possível iniciar o envio.')
+  }
+  revalidatePath('/email/campanhas')
+  revalidatePath(`/email/campanhas/${id}`)
+  return { ok: true, id, n: Number(conta.data) }
+}
+
+/** pausar · retomar · cancelar (agendada volta a rascunho; em envio, para de vez). */
+export async function controlarCampanha(id: number, acao: 'pausar' | 'retomar' | 'cancelar'): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const de = acao === 'pausar' ? ['enviando'] : acao === 'retomar' ? ['pausada'] : ['agendada', 'enviando', 'pausada']
+  const { data: k } = await s.db.from('em_campanhas').select('status').eq('id', id).maybeSingle()
+  if (!k || !de.includes(k.status)) return falha('A campanha mudou de situação. Atualize a página.')
+  const novo = acao === 'pausar' ? 'pausada' : acao === 'retomar' ? 'enviando' : k.status === 'agendada' ? 'rascunho' : 'cancelada'
+  const { error } = await s.db.from('em_campanhas').update({ status: novo, erro: null, agendada_para: novo === 'rascunho' ? null : undefined, atualizado_em: new Date().toISOString() }).eq('id', id).eq('status', k.status)
+  if (error) return falha('Não foi possível concluir.')
+  revalidatePath('/email/campanhas')
+  revalidatePath(`/email/campanhas/${id}`)
+  return { ok: true }
+}
+
+export async function duplicarCampanha(id: number): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data: k } = await s.db.from('em_campanhas').select('nome,assunto,pre_cabecalho,remetente_nome,remetente_email,responder_para,html,listas,segmento_id').eq('id', id).maybeSingle()
+  if (!k) return falha('Campanha não encontrada.')
+  const { data, error } = await s.db.from('em_campanhas').insert({ ...k, nome: `${k.nome} (cópia)`.slice(0, 160), criado_por: s.colab.email }).select('id').single()
+  if (error) return falha('Não foi possível duplicar.')
+  revalidatePath('/email/campanhas')
+  return { ok: true, id: data.id as number }
+}
+
+export async function excluirCampanha(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data, error } = await s.db.from('em_campanhas').delete().eq('id', id).in('status', ['rascunho', 'cancelada']).select('id')
+  if (error) return falha('Não foi possível excluir.')
+  if (!data?.length) return falha('Só rascunhos e campanhas canceladas podem ser excluídos.')
+  revalidatePath('/email/campanhas')
+  return { ok: true }
+}
+
+export async function salvarLimitesDeEnvio(d: Dados): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const porDia = Number(d.por_dia)
+  const porMinuto = Number(d.por_minuto)
+  if (!Number.isInteger(porDia) || porDia < 0 || porDia > 2_000_000) return falha('Limite diário inválido.')
+  if (!Number.isInteger(porMinuto) || porMinuto < 1 || porMinuto > 5000) return falha('Limite por minuto inválido (1 a 5.000).')
+  await gravarConfigEnvio(s.db, { ...(await lerConfigEnvio(s.db)), por_dia: porDia, por_minuto: porMinuto })
+  revalidatePath('/email/campanhas')
+  return { ok: true }
 }

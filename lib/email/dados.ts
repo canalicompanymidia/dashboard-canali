@@ -149,3 +149,67 @@ export async function getContatosDoSegmento(id: number, definicao: unknown, pagi
   await db.from('em_segmentos').update({ contatos: total, contado_em: new Date().toISOString() }).eq('id', id)
   return { linhas: (l.data ?? []) as ContatoLinha[], total }
 }
+
+/* ---------- campanhas ---------- */
+
+export const STATUS_CAMPANHA: Record<string, string> = {
+  rascunho: 'Rascunho', agendada: 'Agendada', enviando: 'Enviando', pausada: 'Pausada', enviada: 'Enviada', cancelada: 'Cancelada',
+}
+export type Campanha = {
+  id: number; nome: string; assunto: string; pre_cabecalho: string; remetente_nome: string; remetente_email: string; responder_para: string
+  html: string; listas: number[]; segmento_id: number | null; status: string; agendada_para: string | null; iniciada_em: string | null
+  concluida_em: string | null; destinatarios: number; erro: string | null; criado_em: string
+}
+export type ResumoCampanha = { total: number; fila: number; enviados: number; falhas: number; abertos: number; clicados: number; devolvidos: number; reclamacoes: number; descadastros: number }
+const RESUMO_ZERO: ResumoCampanha = { total: 0, fila: 0, enviados: 0, falhas: 0, abertos: 0, clicados: 0, devolvidos: 0, reclamacoes: 0, descadastros: 0 }
+
+export async function getCampanhas(): Promise<(Omit<Campanha, 'html'> & { resumo: ResumoCampanha | null })[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const { data } = await db.from('em_campanhas')
+    .select('id,nome,assunto,pre_cabecalho,remetente_nome,remetente_email,responder_para,listas,segmento_id,status,agendada_para,iniciada_em,concluida_em,destinatarios,erro,criado_em')
+    .order('criado_em', { ascending: false }).limit(100)
+  const linhas = (data ?? []) as Omit<Campanha, 'html'>[]
+  return Promise.all(linhas.map(async (k) => ({ ...k, resumo: k.iniciada_em ? await getResumoDaCampanha(k.id) : null })))
+}
+
+export async function getCampanha(id: number): Promise<Campanha | null> {
+  const db = getSupabaseAdminClient()
+  if (!db) return null
+  const { data } = await db.from('em_campanhas').select('*').eq('id', id).maybeSingle()
+  return (data as Campanha | null) ?? null
+}
+
+export async function getResumoDaCampanha(id: number): Promise<ResumoCampanha> {
+  const db = getSupabaseAdminClient()
+  if (!db) return RESUMO_ZERO
+  const { data } = await db.rpc('em_campanha_resumo', { p_id: id })
+  return { ...RESUMO_ZERO, ...((data as Partial<ResumoCampanha>) ?? {}) }
+}
+
+export async function getLinksDaCampanha(id: number): Promise<{ url: string; cliques: number; pessoas: number }[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const { data } = await db.rpc('em_campanha_links', { p_id: id })
+  return ((data ?? []) as { url: string; cliques: number; pessoas: number }[]).map((l) => ({ ...l, cliques: Number(l.cliques), pessoas: Number(l.pessoas) }))
+}
+
+export const FILTROS_DE_ENVIO: Record<string, { rotulo: string; coluna: string }> = {
+  abertos: { rotulo: 'Abriram', coluna: 'aberto_em' },
+  clicados: { rotulo: 'Clicaram', coluna: 'clicado_em' },
+  descadastros: { rotulo: 'Cancelaram a inscrição', coluna: 'descadastrou_em' },
+  devolvidos: { rotulo: 'Devolvidos', coluna: 'devolvido_em' },
+  reclamacoes: { rotulo: 'Marcaram como spam', coluna: 'reclamou_em' },
+}
+export type EnvioLinha = { id: number; contato_id: number | null; email: string; status: string; erro: string | null; enviado_em: string | null; quando: string | null }
+export async function getEnviosDaCampanha(id: number, ver: string): Promise<EnvioLinha[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const f = FILTROS_DE_ENVIO[ver]
+  let q = db.from('em_envios').select(`id,contato_id,email,status,erro,enviado_em${f ? `,quando:${f.coluna}` : ''}`).eq('campanha_id', id)
+  if (f) q = q.not(f.coluna, 'is', null).order(f.coluna, { ascending: false })
+  else if (ver === 'falhas') q = q.eq('status', 'falha').order('id')
+  else q = q.eq('status', 'enviado').order('enviado_em', { ascending: false })
+  const { data } = await q.limit(100)
+  return ((data ?? []) as unknown as EnvioLinha[]).map((e) => ({ ...e, quando: e.quando ?? e.enviado_em }))
+}

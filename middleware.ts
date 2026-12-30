@@ -15,7 +15,7 @@ import { NextResponse, type NextRequest } from 'next/server'
  */
 
 /** Rotas que não podem exigir sessão, e por quê. */
-const PUBLICAS = [
+const PUBLICAS = ['/prevcamp', 
   '/login', //         a própria tela de login
   '/auth', //          callback do link mágico e logout
   '/sem-acesso', //    explica a quem logou mas não está na lista
@@ -32,6 +32,10 @@ const PUBLICAS = [
   '/api/tasks/lembretes',
   // Carga da ActiveCampaign: chamada pelo Vercel Cron, com CRON_SECRET.
   '/api/email/importar-ac',
+  '/api/email/enviar',
+  // Rastreamento e descadastro dos e-mails: quem abre é o destinatário,
+  // sem login. Cada endereço carrega um token assinado pelo Hub.
+  '/e',
 ]
 
 function ehPublica(pathname: string): boolean {
