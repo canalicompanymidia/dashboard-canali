@@ -32,8 +32,8 @@ export async function GET(request: Request) {
   // Com a carga dos bloqueios ainda rodando, o tempo é dividido com o espelho.
   const inicio = Date.now()
   const emCarga = ['meta', 'contatos'].includes((await lerEstado(db)).fase)
-  const antes = await rodarImportacao(db, emCarga ? 45_000 : 12_000)
-  const espelho = await rodarEspelho(db, emCarga ? 5_000 : 10_000)
+  const antes = await rodarImportacao(db, emCarga ? 45_000 : 35_000)
+  const espelho = await rodarEspelho(db, emCarga ? 5_000 : 8_000)
   const estado = antes
   // Com o tempo que sobrar: cópia da estrutura das automações (para o conversor).
   const sobra = 50_000 - (Date.now() - inicio)
