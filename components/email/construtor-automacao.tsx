@@ -76,6 +76,7 @@ function Corpo({ p, mudar, ctx }: { p: Passo; mudar: (parte: Partial<Passo>) => 
             {p.modo === 'hora' ? (
               <>
                 <input type="time" aria-label="Horário (Brasília)" value={p.hora ?? '09:00'} onChange={(e) => mudar({ hora: e.target.value })} className={entrada} />
+                <label className="flex items-center gap-1.5">até <input type="time" aria-label="Fim da janela (opcional)" value={p.ate ?? ''} onChange={(e) => mudar({ ate: e.target.value || undefined })} className={entrada} /></label>
                 <span className="flex flex-wrap gap-1">
                   {DIAS.map((d, i) => {
                     const on = (p.dias ?? []).includes(i)
@@ -94,13 +95,13 @@ function Corpo({ p, mudar, ctx }: { p: Passo; mudar: (parte: Partial<Passo>) => 
               </>
             )}
           </div>
-          {p.modo === 'hora' ? <p className="text-xs text-muted-foreground">Horário de Brasília. Sem dia marcado, vale qualquer dia.</p> : null}
+          {p.modo === 'hora' ? <p className="text-xs text-muted-foreground">Horário de Brasília. Sem dia marcado, vale qualquer dia. Com "até", quem chegar dentro do horário segue sem esperar.</p> : null}
           {p.modo === 'condicao' && p.condicoes ? <EditorCondicoes def={p.condicoes} aoMudar={(condicoes) => mudar({ condicoes })} {...ctx} /> : null}
         </div>
       )
     case 'se': return p.condicoes ? <EditorCondicoes def={p.condicoes} aoMudar={(condicoes) => mudar({ condicoes })} {...ctx} /> : null
     case 'tag_add': case 'tag_rem': return <Escolher rotulo="Tag" vazio="Escolha a tag" valor={p.alvo} itens={ctx.tags} aoMudar={(alvo) => mudar({ alvo })} />
-    case 'lista_add': case 'lista_rem': return <Escolher rotulo="Lista" vazio="Escolha a lista" valor={p.alvo} itens={ctx.listas} aoMudar={(alvo) => mudar({ alvo })} />
+    case 'lista_add': case 'lista_rem': return <Escolher rotulo="Lista" vazio={p.tipo === 'lista_rem' ? 'Todas as listas' : 'Escolha a lista'} valor={p.alvo || undefined} itens={ctx.listas} aoMudar={(alvo) => mudar({ alvo: alvo ?? 0 })} />
     case 'iniciar': case 'encerrar_outra': return <Escolher rotulo="Automação" vazio="Escolha a automação" valor={p.alvo} itens={ctx.automacoes} aoMudar={(alvo) => mudar({ alvo })} />
     case 'campo':
       return (
@@ -222,7 +223,7 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
               {GATILHOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
             </select>
             <select aria-label="Qual" value={g.alvo || ''} onChange={(e) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, alvo: Number(e.target.value) } : x)))} className={`${entrada} flex-1 basis-48`}>
-              <option value="">Escolha</option>
+              <option value="">{g.tipo === 'lista' ? 'Qualquer lista' : 'Escolha'}</option>
               {itensDe(g.tipo).map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
             </select>
             <select aria-label="Executa" value={g.vezes} onChange={(e) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, vezes: e.target.value as Gatilho['vezes'] } : x)))} className={entrada}>

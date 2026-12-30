@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { safeCompare } from '@/lib/crypto'
 import { acConfigurada } from '@/lib/email/ac'
 import { capturarAutomacoes } from '@/lib/email/capturar-ac'
+import { converterAutomacoes } from '@/lib/email/converter-ac'
 import { lerEstado, rodarEspelho, rodarImportacao } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -31,12 +32,17 @@ export async function GET(request: Request) {
   // Com a carga dos bloqueios ainda rodando, o tempo é dividido com o espelho.
   const inicio = Date.now()
   const emCarga = ['meta', 'contatos'].includes((await lerEstado(db)).fase)
-  const antes = await rodarImportacao(db, emCarga ? 45_000 : 25_000)
-  const espelho = await rodarEspelho(db, Math.max(5_000, 45_000 - (Date.now() - inicio)))
+  const antes = await rodarImportacao(db, emCarga ? 45_000 : 12_000)
+  const espelho = await rodarEspelho(db, emCarga ? 5_000 : 10_000)
   const estado = antes
   // Com o tempo que sobrar: cópia da estrutura das automações (para o conversor).
   const sobra = 50_000 - (Date.now() - inicio)
-  if (!emCarga && sobra > 6_000) await capturarAutomacoes(db, sobra - 4_000)
+  if (!emCarga && sobra > 6_000) {
+    await capturarAutomacoes(db, sobra - 4_000)
+    // Cópia completa: converte para o formato do Hub (uma vez por versão do conversor).
+    const resto = 52_000 - (Date.now() - inicio)
+    if (resto > 5_000) await converterAutomacoes(db, resto - 3_000)
+  }
   return NextResponse.json({
     ok: !estado.erro && !espelho?.erro, fase: estado.fase, contatos: estado.contatos, bloqueios: estado.bloqueios, erro: estado.erro,
     espelho: espelho ? { ultimo_em: espelho.ultimo_em, contatos: espelho.contatos, erro: espelho.erro } : null,

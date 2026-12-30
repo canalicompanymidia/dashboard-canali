@@ -28,6 +28,8 @@ export type Passo = {
   valor?: number
   unidade?: 'minutos' | 'horas' | 'dias'
   hora?: string
+  /** Fim da janela (HH:MM): dentro dela o contato segue sem esperar. */
+  ate?: string
   dias?: number[]
   limite_dias?: number
   // se / esperar condicao
@@ -97,8 +99,9 @@ export function normalizarGatilhos(bruto: unknown): { gatilhos: Gatilho[] } | { 
   if (!Array.isArray(bruto)) return { erro: 'Gatilhos inválidos.' }
   const gatilhos: Gatilho[] = []
   for (const g of bruto.slice(0, 20) as Partial<Gatilho>[]) {
-    const alvo = inteiro(g?.alvo)
-    if (!g || !['tag', 'lista', 'campo'].includes(g.tipo as string) || !alvo) return { erro: 'Complete o gatilho: escolha a tag, a lista ou o campo.' }
+    // Lista com alvo 0 = qualquer lista.
+    const alvo = g?.tipo === 'lista' && !g.alvo ? 0 : inteiro(g?.alvo)
+    if (!g || !['tag', 'lista', 'campo'].includes(g.tipo as string) || alvo == null) return { erro: 'Complete o gatilho: escolha a tag, a lista ou o campo.' }
     let segmento: Definicao | null = null
     if (g.segmento && g.segmento.grupos?.some((x) => x.cond?.length)) {
       const r = normalizarCondicoes(g.segmento)
@@ -136,7 +139,8 @@ export function normalizarPassos(bruto: unknown, nivel = 0, vistos = new Set<str
         if (p.modo === 'hora') {
           if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.hora ?? '')) return falta('informe o horário.')
           const dias = Array.isArray(p.dias) ? [...new Set(p.dias.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))] : []
-          passos.push({ id, tipo: 'esperar', modo: 'hora', hora: p.hora, dias })
+          const ate = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.ate ?? '') && (p.ate as string) > (p.hora as string) ? p.ate : undefined
+          passos.push({ id, tipo: 'esperar', modo: 'hora', hora: p.hora, dias, ...(ate ? { ate } : {}) })
         } else if (p.modo === 'condicao') {
           const r = normalizarCondicoes(p.condicoes)
           if ('erro' in r) return falta(r.erro)
@@ -158,7 +162,8 @@ export function normalizarPassos(bruto: unknown, nivel = 0, vistos = new Set<str
         passos.push({ id, tipo: 'se', condicoes: r.def, sim: sim.passos, nao: nao.passos })
         break
       }
-      case 'tag_add': case 'tag_rem': case 'lista_add': case 'lista_rem': case 'iniciar': case 'encerrar_outra': {
+      case 'lista_rem': passos.push({ id, tipo: 'lista_rem', alvo: inteiro(p.alvo) ?? 0 }); break
+      case 'tag_add': case 'tag_rem': case 'lista_add': case 'iniciar': case 'encerrar_outra': {
         const alvo = inteiro(p.alvo)
         if (!alvo) return falta('escolha uma opção.')
         passos.push({ id, tipo: p.tipo, alvo })

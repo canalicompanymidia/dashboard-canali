@@ -32,6 +32,12 @@ function proximaHora(hora: string, dias: number[]): Date {
   return new Date(Date.now() + 24 * 60 * MIN)
 }
 
+function dentroDaJanela(de: string, ate: string, dias: number[]): boolean {
+  const sp = new Date(Date.now() - 3 * 3_600_000)
+  const agora = `${String(sp.getUTCHours()).padStart(2, '0')}:${String(sp.getUTCMinutes()).padStart(2, '0')}`
+  return agora >= de && agora <= ate && (!dias.length || dias.includes(sp.getUTCDay()))
+}
+
 /** Só https para endereço público: o Hub não chama a própria rede. */
 function urlSegura(url: string): boolean {
   try {
@@ -79,7 +85,7 @@ export async function rodarAutomacoes(db: SupabaseClient, prazoMs: number): Prom
     const { data: eventos } = await db.from('em_eventos').select('id,tipo,contato_id,alvo').order('id').limit(400)
     for (const e of eventos ?? []) {
       for (const a of automacoes.values()) {
-        const g = a.gatilhos.find((x) => x.tipo === e.tipo && x.alvo === e.alvo)
+        const g = a.gatilhos.find((x) => x.tipo === e.tipo && (x.alvo === e.alvo || (x.tipo === 'lista' && x.alvo === 0)))
         if (g && (await criarExecucao(db, a, e.contato_id, g))) entradas++
       }
     }
@@ -141,6 +147,8 @@ async function andar(db: SupabaseClient, a: Automacao, x: Execucao, c: Contato, 
           feitos--
           break
         }
+        // Com janela (de–até): se agora já está dentro dela, segue na hora.
+        if (p.modo === 'hora' && p.ate && dentroDaJanela(p.hora ?? '00:00', p.ate, p.dias ?? [])) { registrar(p.id, 'aguardou', 'já dentro do horário'); atual = no.prox; break }
         const ate = p.modo === 'hora' ? proximaHora(p.hora ?? '09:00', p.dias ?? [])
           : new Date(Date.now() + (p.valor ?? 1) * (p.unidade === 'minutos' ? MIN : p.unidade === 'horas' ? 60 * MIN : 24 * 60 * MIN))
         registrar(p.id, 'aguardando', `até ${ate.toISOString()}`)
@@ -189,10 +197,15 @@ async function andar(db: SupabaseClient, a: Automacao, x: Execucao, c: Contato, 
         else if (p.tipo === 'tag_rem') await db.from('em_contato_tag').delete().eq('contato_id', c.id).eq('tag_id', p.alvo)
         // Cadastrar não reinscreve quem cancelou ou foi devolvido.
         else if (p.tipo === 'lista_add') await db.from('em_contato_lista').upsert({ contato_id: c.id, lista_id: p.alvo, status: 1, origem: 'automação' }, { onConflict: 'contato_id,lista_id', ignoreDuplicates: true })
-        else if (p.tipo === 'lista_rem') await db.from('em_contato_lista').update({ status: 2, cancelado_em: new Date().toISOString() }).eq('contato_id', c.id).eq('lista_id', p.alvo).in('status', [0, 1])
+        else if (p.tipo === 'lista_rem') {
+          // alvo 0 = todas as listas.
+          const q = db.from('em_contato_lista').update({ status: 2, cancelado_em: new Date().toISOString() }).eq('contato_id', c.id).in('status', [0, 1])
+          await (p.alvo ? q.eq('lista_id', p.alvo) : q)
+        }
         else {
           const novos = { ...c.campos }
-          if (p.texto) novos[String(p.alvo)] = p.texto
+          // %HOJE% vira a data do dia (horário de Brasília).
+          if (p.texto) novos[String(p.alvo)] = p.texto === '%HOJE%' ? new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10) : p.texto
           else delete novos[String(p.alvo)]
           await db.from('em_contatos').update({ campos: novos, atualizado_em: new Date().toISOString() }).eq('id', c.id)
           c.campos = novos
