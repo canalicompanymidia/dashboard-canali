@@ -1,20 +1,22 @@
 'use client'
 
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { Fragment, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowUp, ChevronRight, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Clock, CornerDownRight, Flag, GitBranch, List, Mail, Play, Plus, Square, Tag, Trash2, UserCog, Webhook, Zap } from 'lucide-react'
 
 import { salvarAutomacao } from '@/app/email/actions'
 import { EditorCondicoes, type Opcoes } from '@/components/email/construtor-segmento'
 import { EditorBlocos } from '@/components/email/editor-blocos'
 import { EscolhaComBusca, useAvisoDeSaida } from '@/components/email/escolha'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ROTULO_DO_PASSO, TIPOS_DE_PASSO, achatar, passoPadrao, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
 import { blocosParaHtml, type Bloco } from '@/lib/email/blocos'
 import type { ResumoAutomacao } from '@/lib/email/dados'
 
 type Item = { id: number; nome: string }
-type Ctx = Opcoes & { automacoes: Item[]; resumo: ResumoAutomacao; todos: Passo[]; abertos: Set<string>; alternar: (id: string) => void }
+type Ctx = Opcoes & { automacoes: Item[]; resumo: ResumoAutomacao; todos: Passo[]; editar: (id: string) => void }
 
 const entrada = 'h-9 min-w-0 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring'
 const icone = 'flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30'
@@ -150,64 +152,106 @@ function resumo(p: Passo, ctx: Ctx): string {
   }
 }
 
-/** Uma sequência de passos, de cima para baixo. O "Se/Senão" abre duas sequências dentro dele. */
-function Sequencia({ passos, aoMudar, ctx }: { passos: Passo[]; aoMudar: (p: Passo[]) => void; ctx: Ctx }) {
-  const [removendo, setRemovendo] = useState<string | null>(null)
-  const trocar = (i: number, parte: Partial<Passo>) => aoMudar(passos.map((p, j) => (j === i ? { ...p, ...parte } : p)))
-  const mover = (i: number, d: -1 | 1) => { const n = [...passos]; [n[i], n[i + d]] = [n[i + d], n[i]]; aoMudar(n) }
+const VISUAL: Record<string, { Icone: typeof Mail; cor: string }> = {
+  email: { Icone: Mail, cor: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' },
+  esperar: { Icone: Clock, cor: 'bg-foreground/10 text-foreground' },
+  se: { Icone: GitBranch, cor: 'bg-violet-500/15 text-violet-600 dark:text-violet-400' },
+  tag_add: { Icone: Tag, cor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  tag_rem: { Icone: Tag, cor: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
+  lista_add: { Icone: List, cor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  lista_rem: { Icone: List, cor: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
+  campo: { Icone: UserCog, cor: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  webhook: { Icone: Webhook, cor: 'bg-pink-500/15 text-pink-600 dark:text-pink-400' },
+  iniciar: { Icone: Play, cor: 'bg-sky-500/15 text-sky-600 dark:text-sky-400' },
+  encerrar_outra: { Icone: Square, cor: 'bg-foreground/10 text-foreground' },
+  ir_para: { Icone: CornerDownRight, cor: 'bg-foreground/10 text-foreground' },
+  fim: { Icone: Flag, cor: 'bg-foreground/10 text-foreground' },
+}
+
+const Linha = () => <div className="h-5 w-px shrink-0 bg-border" aria-hidden />
+
+/** O "+" entre dois passos: abre a lista de ações para inserir ali. */
+function Mais({ aoEscolher }: { aoEscolher: (tipo: Passo['tipo']) => void }) {
+  const [aberto, setAberto] = useState(false)
   return (
-    <div className="min-w-0 space-y-2">
-      {passos.map((p, i) => {
-        const passaram = ctx.resumo.passos[p.id]
-        const parados = ctx.resumo.parados[p.id]
-        const e = ctx.resumo.emails[p.id]
-        const aberto = ctx.abertos.has(p.id)
-        const temCorpo = p.tipo !== 'fim'
-        const numeros = [passaram ? `${fNum(passaram)} passaram` : '', parados ? `${fNum(parados)} aqui agora` : '', e?.enviados ? `${fNum(e.abertos)} abriram · ${fNum(e.clicados)} clicaram` : ''].filter(Boolean).join(' · ')
-        return (
-          <div key={p.id} className="min-w-0 rounded-xl border border-border bg-card">
-            <div className="flex items-center gap-1 pr-1">
-              <button type="button" disabled={!temCorpo} aria-expanded={temCorpo ? aberto : undefined} onClick={() => ctx.alternar(p.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left text-sm enabled:hover:bg-accent/50">
-                {temCorpo ? <ChevronRight className={`size-4 shrink-0 text-muted-foreground transition-transform ${aberto ? 'rotate-90' : ''}`} /> : <span className="w-4" />}
-                <span className="tabular shrink-0 text-muted-foreground">{ctx.todos.findIndex((x) => x.id === p.id) + 1}.</span>
-                <span className="shrink-0 font-medium">{ROTULO_DO_PASSO[p.tipo]}</span>
-                <span className="truncate text-muted-foreground">{resumo(p, ctx)}</span>
-                {numeros ? <span className="tabular ml-auto hidden shrink-0 pl-2 text-xs text-muted-foreground sm:inline">{numeros}</span> : null}
-              </button>
-              {removendo === p.id ? (
-                <span className="flex shrink-0 items-center gap-1 text-xs">
-                  <span className="text-muted-foreground">{p.tipo === 'se' ? 'Remover com tudo dentro?' : 'Remover?'}</span>
-                  <Button type="button" size="sm" variant="destructive" onClick={() => { setRemovendo(null); aoMudar(passos.filter((_, j) => j !== i)) }}>Sim</Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setRemovendo(null)}>Não</Button>
-                </span>
-              ) : (
-                <span className="flex shrink-0">
-                  <button type="button" className={icone} aria-label="Mover para cima" disabled={i === 0} onClick={() => mover(i, -1)}><ArrowUp className="size-4" /></button>
-                  <button type="button" className={icone} aria-label="Mover para baixo" disabled={i === passos.length - 1} onClick={() => mover(i, 1)}><ArrowDown className="size-4" /></button>
-                  <button type="button" className={icone} aria-label="Remover passo" onClick={() => setRemovendo(p.id)}><Trash2 className="size-4" /></button>
-                </span>
-              )}
-            </div>
-            {aberto && temCorpo ? <div className="border-t border-border p-3"><Corpo p={p} mudar={(parte) => trocar(i, parte)} ctx={ctx} /></div> : null}
-            {p.tipo === 'se' ? (
-              <div className="grid gap-3 border-t border-border p-2 sm:p-3 lg:grid-cols-2">
-                {(['sim', 'nao'] as const).map((ramo) => (
-                  <div key={ramo} className="min-w-0 space-y-2 rounded-lg border border-dashed border-border p-1.5 sm:p-2">
-                    <p className="rotulo">{ramo === 'sim' ? 'Sim' : 'Não'}</p>
+    <Popover open={aberto} onOpenChange={setAberto}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label="Adicionar uma ação aqui" className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm hover:border-foreground/40 hover:text-foreground">
+          <Plus className="size-4" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="center" className="max-h-[70vh] w-64 overflow-y-auto p-2">
+        {GRUPOS.map((g) => (
+          <div key={g} className="mb-1.5 last:mb-0">
+            <p className="rotulo px-2 py-1">{g}</p>
+            {TIPOS_DE_PASSO.filter((t) => t.grupo === g).map((t) => {
+              const v = VISUAL[t.tipo]
+              return (
+                <button key={t.tipo} type="button" onClick={() => { setAberto(false); aoEscolher(t.tipo) }} className="flex min-h-9 w-full items-center gap-2 rounded px-2 text-left text-sm hover:bg-accent">
+                  <span className={`flex size-6 shrink-0 items-center justify-center rounded ${v.cor}`}><v.Icone className="size-3.5" /></span>
+                  {t.rotulo}
+                </button>
+              )
+            })}
+          </div>
+        ))}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Um passo no fluxo: cartão compacto. Clicar abre a edição. */
+function No({ p, ctx }: { p: Passo; ctx: Ctx }) {
+  const v = VISUAL[p.tipo]
+  const parados = ctx.resumo.parados[p.id]
+  const passaram = ctx.resumo.passos[p.id]
+  const texto = resumo(p, ctx)
+  return (
+    <button type="button" onClick={() => ctx.editar(p.id)} title={passaram ? `${fNum(passaram)} contatos passaram por aqui` : undefined}
+      className="relative flex w-64 shrink-0 items-center gap-3 rounded-lg border border-border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-ring">
+      <span className={`flex size-9 shrink-0 items-center justify-center rounded-md ${v.cor}`}><v.Icone className="size-4" /></span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium">{ROTULO_DO_PASSO[p.tipo]}</span>
+        {texto ? <span className="block truncate text-xs text-muted-foreground">{texto}</span> : null}
+      </span>
+      {parados ? <span className="tabular absolute -top-2 -right-2 rounded-full border border-border bg-background px-1.5 text-[11px] font-medium">{fNum(parados)} aqui</span> : null}
+    </button>
+  )
+}
+
+/** Uma sequência do fluxo, de cima para baixo, com "+" entre os passos. O Se/Senão abre dois ramos lado a lado. */
+function Sequencia({ passos, aoMudar, ctx }: { passos: Passo[]; aoMudar: (p: Passo[]) => void; ctx: Ctx }) {
+  const inserir = (i: number, tipo: Passo['tipo']) => { const novo = passoPadrao(tipo); aoMudar([...passos.slice(0, i), novo, ...passos.slice(i)]); ctx.editar(novo.id) }
+  const trocar = (i: number, parte: Partial<Passo>) => aoMudar(passos.map((p, j) => (j === i ? { ...p, ...parte } : p)))
+  return (
+    <div className="flex flex-col items-center">
+      <Linha />
+      <Mais aoEscolher={(t) => inserir(0, t)} />
+      {passos.map((p, i) => (
+        <Fragment key={p.id}>
+          <Linha />
+          <No p={p} ctx={ctx} />
+          {p.tipo === 'se' ? (
+            <>
+              <Linha />
+              <div className="flex">
+                {(['sim', 'nao'] as const).map((ramo, k) => (
+                  <div key={ramo} className={`relative flex min-w-72 flex-col items-center px-4 pt-5 before:absolute before:top-0 before:h-px before:bg-border ${k === 0 ? 'before:right-0 before:left-1/2' : 'before:right-1/2 before:left-0'}`}>
+                    <div className="absolute top-0 left-1/2 h-5 w-px bg-border" aria-hidden />
+                    <span className={`rounded-full border bg-card px-2.5 py-0.5 text-xs font-medium ${ramo === 'sim' ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/50 text-rose-600 dark:text-rose-400'}`}>{ramo === 'sim' ? 'Sim' : 'Não'}</span>
                     <Sequencia passos={p[ramo] ?? []} aoMudar={(n) => trocar(i, { [ramo]: n })} ctx={ctx} />
                   </div>
                 ))}
               </div>
-            ) : null}
-          </div>
-        )
-      })}
-      <select aria-label="Adicionar passo" value="" onChange={(e) => { if (e.target.value) { const novo = passoPadrao(e.target.value as Passo['tipo']); ctx.alternar(novo.id); aoMudar([...passos, novo]) } }} className={`${entrada} max-w-full text-muted-foreground`}>
-        <option value="">+ Adicionar uma ação</option>
-        {GRUPOS.map((g) => (
-          <optgroup key={g} label={g}>{TIPOS_DE_PASSO.filter((t) => t.grupo === g).map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}</optgroup>
-        ))}
-      </select>
+            </>
+          ) : p.tipo === 'fim' || p.tipo === 'ir_para' ? null : (
+            <>
+              <Linha />
+              <Mais aoEscolher={(t) => inserir(i + 1, t)} />
+            </>
+          )}
+        </Fragment>
+      ))}
     </div>
   )
 }
@@ -217,6 +261,12 @@ const GATILHOS: { tipo: Gatilho['tipo']; rotulo: string }[] = [
   { tipo: 'lista', rotulo: 'Inscreve-se em uma lista' },
   { tipo: 'campo', rotulo: 'Campo é alterado' },
 ]
+const ESTADOS = [['inativa', 'Inativa', 'bg-muted-foreground'], ['ensaio', 'Ensaio', 'bg-amber-500'], ['ativa', 'Ativa', 'bg-emerald-500']] as const
+
+/** Aplica uma mudança em todas as sequências da árvore (a principal e os ramos). */
+function emTodas(ps: Passo[], f: (lista: Passo[]) => Passo[]): Passo[] {
+  return f(ps).map((p) => (p.tipo === 'se' ? { ...p, sim: emTodas(p.sim ?? [], f), nao: emTodas(p.nao ?? [], f) } : p))
+}
 
 export function ConstrutorAutomacao(props: { id: number; nome: string; status: string; gatilhos: Gatilho[]; passos: Passo[]; admin: boolean; resumo: ResumoAutomacao; automacoes: Item[] } & Opcoes) {
   const router = useRouter()
@@ -225,68 +275,123 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
   const [gatilhos, setGatilhos] = useState<Gatilho[]>(props.gatilhos)
   const [passos, setPassos] = useState<Passo[]>(props.passos)
   const [erro, setErro] = useState<string | null>(null)
-  const [aviso, setAviso] = useState<string | null>(null)
   const [pendente, iniciar] = useTransition()
-  const [abertos, setAbertos] = useState<Set<string>>(new Set())
-  const alternar = (id: string) => setAbertos((v) => { const n = new Set(v); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const [sujo, setSujo] = useState(false)
-  const montado = useRef(false)
-  // Qualquer mudança depois de abrir a tela conta como alteração não salva.
-  useEffect(() => { if (montado.current) setSujo(true); else montado.current = true }, [nome, status, gatilhos, passos])
+  const [editando, setEditando] = useState<string | null>(null)
+  const [removendo, setRemovendo] = useState(false)
+  // "Não salvo" = algo difere do que foi aberto ou do último salvamento.
+  const base = useRef({ nome: props.nome, status: props.status, gatilhos: props.gatilhos, passos: props.passos })
+  const [, redesenhar] = useState(0)
+  const sujo = nome !== base.current.nome || status !== base.current.status || gatilhos !== base.current.gatilhos || passos !== base.current.passos
   useAvisoDeSaida(sujo)
-  const ctx: Ctx = { tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos: achatar(passos), abertos, alternar }
+  const todos = achatar(passos)
+  const ctx: Ctx = { tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) } }
   const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : props.campos)
+  const atual = editando && editando !== 'gatilhos' ? todos.find((p) => p.id === editando) : undefined
+  const e = atual ? props.resumo.emails[atual.id] : undefined
+  const mudarPasso = (parte: Partial<Passo>) => setPassos((ps) => emTodas(ps, (l) => l.map((p) => (p.id === editando ? { ...p, ...parte } : p))))
+  const mover = (d: -1 | 1) => setPassos((ps) => emTodas(ps, (l) => { const i = l.findIndex((p) => p.id === editando); if (i < 0 || !l[i + d]) return l; const n = [...l]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n }))
+  const remover = () => { setPassos((ps) => emTodas(ps, (l) => l.filter((p) => p.id !== editando))); setEditando(null) }
 
   const salvar = () => {
     setErro(null)
-    setAviso(null)
     iniciar(async () => {
       const r = await salvarAutomacao(props.id, { nome, status, gatilhos, passos })
       if (!r.ok) return setErro(r.erro)
-      setSujo(false)
-      setAviso('Salvo.')
+      base.current = { nome, status, gatilhos, passos }
+      redesenhar((n) => n + 1)
       router.refresh()
     })
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={nome} onChange={(e) => setNome(e.target.value)} aria-label="Nome da automação" className={`${entrada} flex-1 basis-64 font-medium`} />
-        <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className={entrada}>
-          <option value="inativa">Inativa</option>
-          <option value="ensaio">Ensaio</option>
-          <option value="ativa" disabled={!props.admin && props.status !== 'ativa'}>Ativa</option>
-        </select>
-        <Button type="button" disabled={pendente} onClick={salvar}>{pendente ? 'Salvando…' : 'Salvar'}</Button>
+    <div>
+      <div className="flex flex-wrap items-center gap-2 rounded-t-xl border border-border bg-card px-3 py-2">
+        <input value={nome} onChange={(ev) => setNome(ev.target.value)} aria-label="Nome da automação" className="h-9 min-w-0 flex-1 basis-56 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium hover:border-input focus-visible:border-input focus-visible:outline-2 focus-visible:outline-ring" />
+        <span className="text-xs text-muted-foreground" role="status">{pendente ? 'Salvando…' : sujo ? 'Alterações não salvas' : 'Salvo'}</span>
+        <a href="#contatos" className="flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-accent">Ver contatos</a>
+        <div className="flex rounded-md border border-input p-0.5" role="group" aria-label="Status da automação">
+          {ESTADOS.map(([valor, rotulo, cor]) => (
+            <button key={valor} type="button" aria-pressed={status === valor} disabled={valor === 'ativa' && !props.admin && props.status !== 'ativa'} onClick={() => setStatus(valor)}
+              title={valor === 'ativa' && !props.admin ? 'Só administradores ativam' : undefined}
+              className={`flex h-8 items-center gap-1.5 rounded px-2.5 text-sm disabled:opacity-40 ${status === valor ? 'bg-accent font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+              <span className={`size-2 rounded-full ${status === valor ? cor : 'border border-muted-foreground'}`} aria-hidden />{rotulo}
+            </button>
+          ))}
+        </div>
+        <Button type="button" disabled={pendente} onClick={salvar}>Salvar</Button>
       </div>
-      <p className="text-xs text-muted-foreground">
+      {erro ? <p className="border-x border-border bg-card px-3 py-2 text-sm text-destructive" role="alert">{erro}</p> : null}
+      <p className="border-x border-border bg-card px-3 pb-2 text-xs text-muted-foreground">
         {status === 'ensaio' ? 'Ensaio: os contatos percorrem o fluxo, mas nada sai do Hub. Cada passo só é registrado.' : status === 'ativa' ? 'Ativa: envia e-mails, chama webhooks e altera contatos de verdade.' : 'Inativa: não reage a nada.'}
       </p>
-      {erro ? <p className="text-sm text-destructive" role="alert">{erro}</p> : null}
-      {aviso && !sujo ? <p className="text-sm" role="status">{aviso}</p> : null}
-      {sujo ? <p className="text-xs text-muted-foreground" role="status">Alterações não salvas.</p> : null}
 
-      <section className="space-y-2 rounded-xl border border-border bg-card p-3">
-        <h3 className="rotulo">A automação começa quando</h3>
-        {gatilhos.map((g, i) => (
-          <div key={i} className="flex flex-wrap items-center gap-2">
-            <select aria-label="Gatilho" value={g.tipo} onChange={(e) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, tipo: e.target.value as Gatilho['tipo'], alvo: 0 } : x)))} className={entrada}>
-              {GATILHOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
-            </select>
-            <div className="flex min-w-0 flex-1 basis-48"><Escolher rotulo="Qual" vazio={g.tipo === 'lista' ? 'Qualquer lista' : 'Escolha'} valor={g.alvo || undefined} itens={itensDe(g.tipo)} aoMudar={(alvo) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, alvo: alvo ?? 0 } : x)))} /></div>
-            <select aria-label="Executa" value={g.vezes} onChange={(e) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, vezes: e.target.value as Gatilho['vezes'] } : x)))} className={entrada}>
-              <option value="uma">Executa: Uma vez</option>
-              <option value="varias">Executa: Várias vezes</option>
-            </select>
-            <button type="button" className={icone} aria-label="Remover gatilho" onClick={() => setGatilhos((v) => v.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button>
-            {g.segmento ? <span className="w-full text-xs text-muted-foreground">Este gatilho tem condições de entrada (segmento) trazidas da ActiveCampaign.</span> : null}
-          </div>
-        ))}
-        <Button type="button" variant="ghost" size="sm" onClick={() => setGatilhos((v) => [...v, { tipo: 'tag', alvo: 0, vezes: 'uma' }])}>+ Adicionar um gatilho</Button>
-      </section>
+      <div className="overflow-x-auto rounded-b-xl border border-t-0 border-border bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px]">
+        <div className="flex w-max min-w-full flex-col items-center px-6 py-8">
+          <button type="button" onClick={() => ctx.editar('gatilhos')} className="relative w-80 max-w-full rounded-lg border border-border bg-card px-4 pt-6 pb-3 text-center shadow-sm transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-ring">
+            <span className="absolute -top-4 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-card text-blue-600 dark:text-blue-400"><Zap className="size-4" /></span>
+            <span className="block text-xs text-muted-foreground">A automação começa quando</span>
+            {gatilhos.length ? gatilhos.map((g, i) => (
+              <span key={i} className="mt-0.5 block truncate text-sm font-medium">
+                {GATILHOS.find((t) => t.tipo === g.tipo)?.rotulo}: {g.alvo ? (itensDe(g.tipo).find((x) => x.id === g.alvo)?.nome ?? '?') : g.tipo === 'lista' ? 'qualquer lista' : 'escolha'}
+              </span>
+            )) : <span className="mt-0.5 block text-sm font-medium">Escolha um gatilho de início</span>}
+          </button>
+          <Sequencia passos={passos} aoMudar={setPassos} ctx={ctx} />
+        </div>
+      </div>
 
-      <Sequencia passos={passos} aoMudar={setPassos} ctx={ctx} />
+      <Dialog open={editando != null} onOpenChange={(v) => { if (!v) setEditando(null) }}>
+        <DialogContent className={`max-h-[90dvh] overflow-y-auto ${atual?.tipo === 'email' ? 'sm:max-w-5xl' : atual?.tipo === 'se' || atual?.modo === 'condicao' || editando === 'gatilhos' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}>
+          <DialogHeader>
+            <DialogTitle>{editando === 'gatilhos' ? 'A automação começa quando' : atual ? ROTULO_DO_PASSO[atual.tipo] : ''}</DialogTitle>
+          </DialogHeader>
+          {editando === 'gatilhos' ? (
+            <div className="space-y-3">
+              {gatilhos.map((g, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <select aria-label="Gatilho" value={g.tipo} onChange={(ev) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, tipo: ev.target.value as Gatilho['tipo'], alvo: 0 } : x)))} className={entrada}>
+                    {GATILHOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
+                  </select>
+                  <div className="flex min-w-0 flex-1 basis-48"><Escolher rotulo="Qual" vazio={g.tipo === 'lista' ? 'Qualquer lista' : 'Escolha'} valor={g.alvo || undefined} itens={itensDe(g.tipo)} aoMudar={(alvo) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, alvo: alvo ?? 0 } : x)))} /></div>
+                  <select aria-label="Executa" value={g.vezes} onChange={(ev) => setGatilhos((v) => v.map((x, j) => (j === i ? { ...x, vezes: ev.target.value as Gatilho['vezes'] } : x)))} className={entrada}>
+                    <option value="uma">Executa: Uma vez</option>
+                    <option value="varias">Executa: Várias vezes</option>
+                  </select>
+                  <button type="button" className={icone} aria-label="Remover gatilho" onClick={() => setGatilhos((v) => v.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button>
+                  {g.segmento ? <span className="w-full text-xs text-muted-foreground">Este gatilho tem condições de entrada trazidas da ActiveCampaign.</span> : null}
+                </div>
+              ))}
+              <Button type="button" variant="outline" size="sm" onClick={() => setGatilhos((v) => [...v, { tipo: 'tag', alvo: 0, vezes: 'uma' }])}>+ Adicionar outro gatilho</Button>
+            </div>
+          ) : atual ? (
+            <div className="space-y-3">
+              {e?.enviados ? <p className="tabular text-xs text-muted-foreground">{fNum(e.enviados)} enviados · {fNum(e.abertos)} abriram · {fNum(e.clicados)} clicaram</p> : null}
+              <Corpo p={atual} mudar={mudarPasso} ctx={ctx} />
+              {atual.tipo === 'fim' ? <p className="text-sm text-muted-foreground">O contato sai da automação neste ponto.</p> : null}
+            </div>
+          ) : null}
+          <DialogFooter className="sm:justify-between">
+            {atual ? (
+              <span className="flex flex-wrap items-center gap-1">
+                {removendo ? (
+                  <>
+                    <span className="text-xs text-muted-foreground">{atual.tipo === 'se' ? 'Remover com tudo o que está dentro?' : 'Remover este passo?'}</span>
+                    <Button type="button" size="sm" variant="destructive" onClick={remover}>Sim</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setRemovendo(false)}>Não</Button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className={icone} aria-label="Remover passo" title="Remover" onClick={() => setRemovendo(true)}><Trash2 className="size-4" /></button>
+                    <button type="button" className={icone} aria-label="Mover para cima" title="Mover para cima" onClick={() => mover(-1)}><ArrowUp className="size-4" /></button>
+                    <button type="button" className={icone} aria-label="Mover para baixo" title="Mover para baixo" onClick={() => mover(1)}><ArrowDown className="size-4" /></button>
+                  </>
+                )}
+              </span>
+            ) : <span />}
+            <Button type="button" onClick={() => setEditando(null)}>Concluir</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

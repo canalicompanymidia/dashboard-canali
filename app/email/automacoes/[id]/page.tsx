@@ -27,12 +27,14 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
 
   return (
     <>
-      <p className="mb-2 text-sm"><Link href="/email/automacoes" className="text-muted-foreground hover:underline">← Automações</Link></p>
-      <Cabecalho titulo={a.nome}>
-        <span className="tabular text-sm text-muted-foreground">{fNum(a.resumo.ativas)} em andamento · {fNum(a.resumo.concluidas)} concluíram</span>
-        <BotaoAcao acao={duplicarAutomacao.bind(null, id)} variante="outline" irPara="/email/automacoes">Duplicar</BotaoAcao>
-        {colab.papel === 'admin' ? <BotaoAcao acao={excluirAutomacao.bind(null, id)} confirmar="Excluir a automação e o histórico dela?" irPara="/email/automacoes" className="text-destructive">Excluir</BotaoAcao> : null}
-      </Cabecalho>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-sm"><Link href="/email/automacoes" className="font-medium hover:underline">Automações</Link><span className="text-muted-foreground"> / {a.nome}</span></p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="tabular text-sm text-muted-foreground">{fNum(a.resumo.ativas)} em andamento · {fNum(a.resumo.concluidas)} concluíram</span>
+          <BotaoAcao acao={duplicarAutomacao.bind(null, id)} variante="outline" irPara="/email/automacoes">Duplicar</BotaoAcao>
+          {colab.papel === 'admin' ? <BotaoAcao acao={excluirAutomacao.bind(null, id)} confirmar="Excluir a automação e o histórico dela?" irPara="/email/automacoes" lixeira>Excluir</BotaoAcao> : null}
+        </div>
+      </div>
       {a.observacao ? (
         <details className="mb-4 rounded-md border border-border px-3 py-2 text-sm" open={a.observacao.includes('Pendências')}>
           <summary className="cursor-pointer font-medium">{a.observacao.includes('Pendências') ? 'Pendências da conversão' : 'Origem'}</summary>
@@ -50,7 +52,7 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
         automacoes={automacoes.filter((x) => x.id !== id).map((x) => ({ id: x.id, nome: x.nome }))}
       />
 
-      <section className="mt-8">
+      <section id="contatos" className="mt-8 scroll-mt-24">
         <Cabecalho titulo="Contatos" total={a.resumo.total}>
           <DialogoForm gatilho="Adicionar contato" variante="outline" titulo="Adicionar contato à automação" salvar="Adicionar" acao={entrarNaAutomacao.bind(null, id)}
             campos={[{ nome: 'email', rotulo: 'E-mail do contato', tipo: 'email', obrigatorio: true, ajuda: 'O contato entra no primeiro passo.' }]} />
