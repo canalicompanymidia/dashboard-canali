@@ -30,6 +30,8 @@ const PUBLICAS = [
   '/api/tasks/agenda',
   // E-mail de mensagem não lida: chamado pelo Vercel Cron, com CRON_SECRET.
   '/api/tasks/lembretes',
+  // Carga da ActiveCampaign: chamada pelo Vercel Cron, com CRON_SECRET.
+  '/api/email/importar-ac',
 ]
 
 function ehPublica(pathname: string): boolean {
