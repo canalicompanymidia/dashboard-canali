@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { safeCompare } from '@/lib/crypto'
 import { acConfigurada } from '@/lib/email/ac'
+import { capturarAutomacoes } from '@/lib/email/capturar-ac'
 import { lerEstado, rodarEspelho, rodarImportacao } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -33,6 +34,9 @@ export async function GET(request: Request) {
   const antes = await rodarImportacao(db, emCarga ? 45_000 : 25_000)
   const espelho = await rodarEspelho(db, Math.max(5_000, 45_000 - (Date.now() - inicio)))
   const estado = antes
+  // Com o tempo que sobrar: cópia da estrutura das automações (para o conversor).
+  const sobra = 50_000 - (Date.now() - inicio)
+  if (!emCarga && sobra > 6_000) await capturarAutomacoes(db, sobra - 4_000)
   return NextResponse.json({
     ok: !estado.erro && !espelho?.erro, fase: estado.fase, contatos: estado.contatos, bloqueios: estado.bloqueios, erro: estado.erro,
     espelho: espelho ? { ultimo_em: espelho.ultimo_em, contatos: espelho.contatos, erro: espelho.erro } : null,
