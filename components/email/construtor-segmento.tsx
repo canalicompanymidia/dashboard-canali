@@ -148,6 +148,42 @@ function Conector({ op, trocar }: { op: 'e' | 'ou'; trocar: () => void }) {
   )
 }
 
+export type Opcoes = { tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[] }
+
+/** As condições em si (grupos, E | OU), sem nome nem botões: usado nos segmentos e nas automações. */
+export function EditorCondicoes({ def, aoMudar, tags, listas, campos, segmentos }: { def: Definicao; aoMudar: (d: Definicao) => void } & Opcoes) {
+  const mudarGrupo = (gi: number, f: (c: Cond[]) => Cond[]) => aoMudar({ ...def, grupos: def.grupos.map((g, i) => (i === gi ? { ...g, cond: f(g.cond) } : g)) })
+  const trocarOp = (gi: number) => aoMudar({ ...def, grupos: def.grupos.map((g, i) => (i === gi ? { ...g, op: g.op === 'ou' ? 'e' : 'ou' } : g)) })
+  return (
+    <div className="space-y-3">
+      {def.grupos.map((g, gi) => (
+        <div key={gi} className="space-y-3">
+          {gi > 0 ? <div className="flex justify-center"><Conector op={def.op} trocar={() => aoMudar({ ...def, op: def.op === 'ou' ? 'e' : 'ou' })} /></div> : null}
+          <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+            {g.cond.map((c, ci) => (
+              <div key={ci} className="space-y-2">
+                {ci > 0 ? <Conector op={g.op} trocar={() => trocarOp(gi)} /> : null}
+                <LinhaCond c={c} tags={tags} listas={listas} campos={campos} segmentos={segmentos}
+                  mudar={(n) => mudarGrupo(gi, (cs) => cs.map((x, i) => (i === ci ? n : x)))}
+                  remover={() => mudarGrupo(gi, (cs) => cs.filter((_, i) => i !== ci))} />
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <Button type="button" variant="ghost" size="sm" onClick={() => mudarGrupo(gi, (cs) => [...cs, condPadrao('tag')])}>+ Adicionar outra condição</Button>
+              {def.grupos.length > 1 ? (
+                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => aoMudar({ ...def, grupos: def.grupos.filter((_, i) => i !== gi) })}>Remover grupo</Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ))}
+      <Button type="button" variant="outline" size="sm" onClick={() => aoMudar({ ...def, grupos: [...def.grupos, { op: 'e', cond: [condPadrao('tag')] }] })}>
+        + Adicionar grupo de condições
+      </Button>
+    </div>
+  )
+}
+
 export function ConstrutorSegmento(props: { id: number | null; nome: string; definicao: Definicao; tags: Item[]; listas: Item[]; campos: CampoItem[]; segmentos: Item[] }) {
   const router = useRouter()
   const [nome, setNome] = useState(props.nome)
@@ -155,10 +191,6 @@ export function ConstrutorSegmento(props: { id: number | null; nome: string; def
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [pendente, iniciar] = useTransition()
-
-  const mudarGrupo = (gi: number, f: (c: Cond[]) => Cond[]) =>
-    setDef((d) => ({ ...d, grupos: d.grupos.map((g, i) => (i === gi ? { ...g, cond: f(g.cond) } : g)) }))
-  const trocarOp = (gi: number) => setDef((d) => ({ ...d, grupos: d.grupos.map((g, i) => (i === gi ? { ...g, op: g.op === 'ou' ? 'e' : 'ou' } : g)) }))
 
   const rodar = (salvar: boolean) => {
     setErro(null)
@@ -177,31 +209,7 @@ export function ConstrutorSegmento(props: { id: number | null; nome: string; def
     <div className="space-y-3">
       <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do segmento" aria-label="Nome do segmento" className={`${entrada} w-full max-w-md font-medium`} />
 
-      {def.grupos.map((g, gi) => (
-        <div key={gi} className="space-y-3">
-          {gi > 0 ? <div className="flex justify-center"><Conector op={def.op} trocar={() => setDef((d) => ({ ...d, op: d.op === 'ou' ? 'e' : 'ou' }))} /></div> : null}
-          <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-            {g.cond.map((c, ci) => (
-              <div key={ci} className="space-y-2">
-                {ci > 0 ? <Conector op={g.op} trocar={() => trocarOp(gi)} /> : null}
-                <LinhaCond c={c} tags={props.tags} listas={props.listas} campos={props.campos} segmentos={props.segmentos}
-                  mudar={(n) => mudarGrupo(gi, (cs) => cs.map((x, i) => (i === ci ? n : x)))}
-                  remover={() => mudarGrupo(gi, (cs) => cs.filter((_, i) => i !== ci))} />
-              </div>
-            ))}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <Button type="button" variant="ghost" size="sm" onClick={() => mudarGrupo(gi, (cs) => [...cs, condPadrao('tag')])}>+ Adicionar outra condição</Button>
-              {def.grupos.length > 1 ? (
-                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setDef((d) => ({ ...d, grupos: d.grupos.filter((_, i) => i !== gi) }))}>Remover grupo</Button>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      ))}
-
-      <Button type="button" variant="outline" size="sm" onClick={() => setDef((d) => ({ ...d, grupos: [...d.grupos, { op: 'e', cond: [condPadrao('tag')] }] }))}>
-        + Adicionar grupo de condições
-      </Button>
+      <EditorCondicoes def={def} aoMudar={setDef} tags={props.tags} listas={props.listas} campos={props.campos} segmentos={props.segmentos} />
 
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         <Button type="button" disabled={pendente} onClick={() => rodar(true)}>{pendente ? 'Calculando…' : 'Salvar'}</Button>

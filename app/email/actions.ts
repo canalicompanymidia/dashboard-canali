@@ -7,6 +7,8 @@ import { getColaborador, type Colaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
 import { ESTADO_INICIAL, gravarEstado, lerEstado } from '@/lib/email/importar-ac'
 import { enviarUm, gravarConfigEnvio, lerConfigEnvio, montar, type CampoVar } from '@/lib/email/envio'
+import { normalizarGatilhos, normalizarPassos } from '@/lib/email/automacao-tipos'
+import { criarExecucao } from '@/lib/email/automacoes'
 import { blocosParaHtml, normalizarBlocos } from '@/lib/email/blocos'
 import { normalizar } from '@/lib/email/segmento-tipos'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
@@ -492,4 +494,94 @@ export async function pedirUploadDeImagem(nome: string, tamanho: number): Promis
   const { data, error } = await s.db.storage.from('email-imagens').createSignedUploadUrl(caminho)
   if (error || !data) return { ok: false, erro: 'Não foi possível preparar o envio da imagem.' }
   return { ok: true, caminho: data.path, token: data.token, url: s.db.storage.from('email-imagens').getPublicUrl(data.path).data.publicUrl }
+}
+
+/* ---------- automações ---------- */
+
+export async function criarAutomacao(d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  if (!nome) return falha('Dê um nome à automação.')
+  const { data, error } = await s.db.from('em_automacoes').insert({ nome }).select('id').single()
+  if (error) return falha('Não foi possível criar.')
+  revalidatePath('/email/automacoes')
+  return { ok: true, id: data.id as number }
+}
+
+export async function salvarAutomacao(id: number, d: { nome: string; status: string; gatilhos: unknown; passos: unknown }): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  if (!nome) return falha('Dê um nome à automação.')
+  const status = ['inativa', 'ensaio', 'ativa'].includes(d.status) ? d.status : 'inativa'
+  const { data: atual } = await s.db.from('em_automacoes').select('status').eq('id', id).maybeSingle()
+  if (!atual) return falha('Automação não encontrada.')
+  // Ligar de verdade envia e-mail e altera contatos: só administradores.
+  if (status === 'ativa' && atual.status !== 'ativa' && s.colab.papel !== 'admin') return falha('Só administradores podem ativar uma automação. Você pode salvar como Ensaio.')
+  const g = normalizarGatilhos(d.gatilhos)
+  if ('erro' in g) return falha(g.erro)
+  const p = normalizarPassos(d.passos)
+  if ('erro' in p) return falha(p.erro)
+  if (status !== 'inativa' && !g.gatilhos.length) return falha('Adicione pelo menos um gatilho antes de ligar a automação.')
+
+  const { error } = await s.db.from('em_automacoes').update({ nome, status, gatilhos: g.gatilhos, passos: p.passos, atualizado_em: new Date().toISOString() }).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  // O índice de gatilhos é o que faz os eventos nascerem: só existe com a automação ligada.
+  await s.db.from('em_automacao_gatilhos').delete().eq('automacao_id', id)
+  if (status !== 'inativa' && g.gatilhos.length) {
+    const unicos = [...new Map(g.gatilhos.map((x) => [`${x.tipo}:${x.alvo}`, { automacao_id: id, tipo: x.tipo, alvo: x.alvo }])).values()]
+    const r = await s.db.from('em_automacao_gatilhos').insert(unicos)
+    if (r.error) return falha('A automação foi salva, mas os gatilhos não foram ligados. Salve de novo.')
+  }
+  revalidatePath('/email/automacoes')
+  revalidatePath(`/email/automacoes/${id}`)
+  return { ok: true, id }
+}
+
+export async function excluirAutomacao(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_automacoes').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/automacoes')
+  return { ok: true }
+}
+
+export async function duplicarAutomacao(id: number): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data: a } = await s.db.from('em_automacoes').select('nome,gatilhos,passos').eq('id', id).maybeSingle()
+  if (!a) return falha('Automação não encontrada.')
+  const { data, error } = await s.db.from('em_automacoes').insert({ nome: `${a.nome} (cópia)`.slice(0, 160), gatilhos: a.gatilhos, passos: a.passos }).select('id').single()
+  if (error) return falha('Não foi possível duplicar.')
+  revalidatePath('/email/automacoes')
+  return { ok: true, id: data.id as number }
+}
+
+/** Coloca um contato na automação à mão (como "Adicionar contato" da ActiveCampaign). */
+export async function entrarNaAutomacao(id: number, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const email = limpo(d.email, 254).toLowerCase()
+  const [{ data: a }, { data: c }] = await Promise.all([
+    s.db.from('em_automacoes').select('id,status,gatilhos,passos').eq('id', id).maybeSingle(),
+    s.db.from('em_contatos').select('id').eq('email', email).maybeSingle(),
+  ])
+  if (!a) return falha('Automação não encontrada.')
+  if (!c) return falha('Não há contato com esse e-mail.')
+  if (a.status === 'inativa') return falha('Ligue a automação (Ensaio ou Ativa) antes de adicionar contatos.')
+  const entrou = await criarExecucao(s.db, a as Parameters<typeof criarExecucao>[1], c.id as number, { tipo: 'tag', alvo: 0, vezes: 'varias' })
+  if (!entrou) return falha('Este contato já está dentro desta automação.')
+  revalidatePath(`/email/automacoes/${id}`)
+  return { ok: true }
+}
+
+export async function encerrarExecucao(execucao: number): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { data, error } = await s.db.from('em_execucoes').update({ status: 'encerrada', terminou_em: new Date().toISOString() }).eq('id', execucao).eq('status', 'ativa').select('automacao_id')
+  if (error || !data?.length) return falha('Não foi possível encerrar.')
+  revalidatePath(`/email/automacoes/${data[0].automacao_id}`)
+  return { ok: true }
 }

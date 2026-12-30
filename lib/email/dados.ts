@@ -213,3 +213,35 @@ export async function getEnviosDaCampanha(id: number, ver: string): Promise<Envi
   const { data } = await q.limit(100)
   return ((data ?? []) as unknown as EnvioLinha[]).map((e) => ({ ...e, quando: e.quando ?? e.enviado_em }))
 }
+
+/* ---------- automações ---------- */
+
+export type AutomacaoLinha = { id: number; nome: string; status: string; atualizado_em: string; ativas: number; total: number }
+export async function getAutomacoes(): Promise<AutomacaoLinha[]> {
+  const db = getSupabaseAdminClient()
+  if (!db) return []
+  const [a, r] = await Promise.all([
+    db.from('em_automacoes').select('id,nome,status,atualizado_em').order('nome').limit(1000),
+    db.rpc('em_automacoes_resumo'),
+  ])
+  const resumo = new Map(((r.data ?? []) as { automacao_id: number; ativas: number; total: number }[]).map((x) => [x.automacao_id, x]))
+  return ((a.data ?? []) as Omit<AutomacaoLinha, 'ativas' | 'total'>[]).map((x) => ({ ...x, ativas: Number(resumo.get(x.id)?.ativas ?? 0), total: Number(resumo.get(x.id)?.total ?? 0) }))
+}
+
+export type ResumoAutomacao = { ativas: number; concluidas: number; encerradas: number; total: number; passos: Record<string, number>; parados: Record<string, number>; emails: Record<string, { enviados: number; abertos: number; clicados: number }> }
+export async function getAutomacao(id: number) {
+  const db = getSupabaseAdminClient()
+  if (!db) return null
+  const [a, r, e] = await Promise.all([
+    db.from('em_automacoes').select('id,nome,status,gatilhos,passos,observacao,atualizado_em').eq('id', id).maybeSingle(),
+    db.rpc('em_automacao_resumo', { p_id: id }),
+    db.from('em_execucoes').select('id,status,ensaio,passo,proxima_em,entrou_em,terminou_em,erro,em_contatos(id,email)').eq('automacao_id', id).order('entrou_em', { ascending: false }).limit(50),
+  ])
+  if (!a.data) return null
+  type E = { id: number; status: string; ensaio: boolean; passo: string | null; proxima_em: string; entrou_em: string; terminou_em: string | null; erro: string | null; em_contatos: { id: number; email: string } | null }
+  return {
+    ...(a.data as { id: number; nome: string; status: string; gatilhos: unknown; passos: unknown; observacao: string; atualizado_em: string }),
+    resumo: { ativas: 0, concluidas: 0, encerradas: 0, total: 0, passos: {}, parados: {}, emails: {}, ...((r.data as Partial<ResumoAutomacao>) ?? {}) } as ResumoAutomacao,
+    execucoes: (e.data ?? []) as unknown as E[],
+  }
+}
