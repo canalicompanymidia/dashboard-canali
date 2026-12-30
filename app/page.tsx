@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowUpRight, ListChecks, LogOut, Video } from 'lucide-react'
+import { ArrowUpRight, ListChecks, LogOut, Mail, Video } from 'lucide-react'
 
 import { AnnualGoalsBlock } from '@/components/home/annual-goals-block'
 import { MarketingActionsBlock } from '@/components/home/marketing-actions-block'
@@ -112,6 +112,14 @@ function PageIntro({ year, colaborador }: { year: number; colaborador: Colaborad
           Automações
           <ArrowUpRight className="size-3.5" />
         </a>
+        {/* E-mail Marketing: contatos, listas, tags e campos (/email). */}
+        <Link
+          href="/email"
+          className="flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 font-medium pointer-coarse:py-2.5 transition-colors hover:bg-accent"
+        >
+          <Mail className="size-3.5" />
+          E-mail
+        </Link>
         {/* Painel de Webinários: página própria do Hub (/webinarios). */}
         <Link
           href="/webinarios"

@@ -8,6 +8,10 @@
     {
       "path": "/api/tasks/lembretes",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/email/importar-ac",
+      "schedule": "* * * * *"
     }
   ]
 }

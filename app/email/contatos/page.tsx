@@ -1,0 +1,104 @@
+import Link from 'next/link'
+
+import { Importacao } from '@/components/email/importacao'
+import { Cabecalho, Paginacao, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
+import { requireColaborador } from '@/lib/auth'
+import { acConfigurada } from '@/lib/email/ac'
+import { POR_PAGINA, STATUS_LISTA, getContatos, getListas, getNomesDeTags, getTotais } from '@/lib/email/dados'
+import { fDataHora } from '@/lib/email/formato'
+import { lerEstado } from '@/lib/email/importar-ac'
+import { getSupabaseAdminClient } from '@/lib/supabase/server'
+
+export const dynamic = 'force-dynamic'
+
+const num = (v: string | undefined) => (v && /^\d+$/.test(v) ? Number(v) : undefined)
+const campo = 'h-9 rounded-md border border-input bg-background px-3 text-sm'
+
+export default async function ContatosPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const colab = await requireColaborador()
+  const sp = await searchParams
+  const filtro = { q: sp.q?.trim() || undefined, lista: num(sp.lista), tag: num(sp.tag), status: num(sp.status), pagina: num(sp.p) ?? 1 }
+  const db = getSupabaseAdminClient()
+
+  const [{ linhas, total }, totais, listas, tags, estado] = await Promise.all([
+    getContatos(filtro),
+    getTotais(),
+    getListas(),
+    getNomesDeTags(),
+    db ? lerEstado(db) : null,
+  ])
+  const filtrando = Boolean(filtro.q || filtro.lista != null || filtro.tag != null || filtro.status != null)
+  const href = (p: number) => {
+    const u = new URLSearchParams()
+    if (filtro.q) u.set('q', filtro.q)
+    if (filtro.lista != null) u.set('lista', String(filtro.lista))
+    if (filtro.tag != null) u.set('tag', String(filtro.tag))
+    if (filtro.status != null) u.set('status', String(filtro.status))
+    if (p > 1) u.set('p', String(p))
+    const s = u.toString()
+    return s ? `/email/contatos?${s}` : '/email/contatos'
+  }
+
+  return (
+    <>
+      <Cabecalho titulo="Contatos" total={totais.contatos} />
+
+      {estado ? (
+        <Importacao fase={estado.fase} contatos={estado.contatos} bloqueios={estado.bloqueios} erro={estado.erro} admin={colab.papel === 'admin'} temChave={acConfigurada()} />
+      ) : null}
+
+      <form className="mb-3 flex flex-wrap gap-2" action="/email/contatos">
+        <input name="q" defaultValue={filtro.q ?? ''} placeholder="Pesquisar por nome, e-mail ou telefone" aria-label="Pesquisar contatos" className={`${campo} min-w-0 flex-1 basis-64`} />
+        <select name="tag" defaultValue={filtro.tag ?? ''} aria-label="Tag" className={`${campo} max-w-[220px]`}>
+          <option value="">Tags</option>
+          {tags.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+        </select>
+        <select name="lista" defaultValue={filtro.lista ?? ''} aria-label="Lista" className={`${campo} max-w-[220px]`}>
+          <option value="">Lista</option>
+          {listas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+        </select>
+        <select name="status" defaultValue={filtro.status ?? ''} aria-label="Status" className={campo}>
+          <option value="">Status</option>
+          {STATUS_LISTA.map((s, i) => <option key={s} value={i}>{s}</option>)}
+        </select>
+        <button className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Filtrar</button>
+        {filtrando ? <Link href="/email/contatos" className="flex h-9 items-center rounded-md px-3 text-sm text-muted-foreground hover:bg-accent">Limpar</Link> : null}
+      </form>
+
+      {filtrando ? <p className="mb-2 text-sm text-muted-foreground tabular">{new Intl.NumberFormat('pt-BR').format(total)} encontrados</p> : null}
+
+      <Quadro>
+        {linhas.length ? (
+          <table className="w-full min-w-[720px] text-sm">
+            <thead>
+              <tr>
+                <th className={TH}>Nome completo</th>
+                <th className={TH}>Email</th>
+                <th className={TH}>Data da criação</th>
+                <th className={TH}>Telefone</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.map((c) => (
+                <tr key={c.id} className="hover:bg-accent/50">
+                  <td className={TD}>
+                    <Link href={`/email/contatos/${c.id}`} className="font-medium hover:underline">
+                      {[c.nome, c.sobrenome].filter(Boolean).join(' ') || '(sem nome)'}
+                    </Link>
+                  </td>
+                  <td className={TD}>{c.email}</td>
+                  <td className={`${TD} tabular whitespace-nowrap text-muted-foreground`}>{fDataHora(c.criado_em)}</td>
+                  <td className={`${TD} tabular whitespace-nowrap text-muted-foreground`}>{c.telefone || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Vazio>{filtrando ? 'Nenhum contato com esses filtros.' : 'Nenhum contato ainda.'}</Vazio>
+        )}
+      </Quadro>
+
+      <Paginacao pagina={filtro.pagina} total={total} porPagina={POR_PAGINA} href={href} />
+    </>
+  )
+}
