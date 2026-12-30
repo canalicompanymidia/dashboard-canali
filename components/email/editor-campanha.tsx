@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation'
 
 import { contarDestinatarios, enviarCampanha, enviarTeste, salvarCampanha, type DadosCampanha } from '@/app/email/actions'
 import { SeletorTags } from '@/components/email/construtor-segmento'
+import { EditorBlocos } from '@/components/email/editor-blocos'
 import { Button } from '@/components/ui/button'
+import { blocoPadrao, blocosParaHtml, normalizarBlocos, type Bloco } from '@/lib/email/blocos'
 
 type Item = { id: number; nome: string }
 const entrada = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring'
@@ -31,7 +33,13 @@ function Campo({ rotulo, children, ajuda }: { rotulo: string; children: React.Re
 
 export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agendadaPara: string; listas: Item[]; segmentos: Item[]; variaveis: string[]; meuEmail: string; destinatarios: number | null }) {
   const router = useRouter()
-  const [d, setD] = useState<DadosCampanha>(props.inicial)
+  // Campanha nova (sem conteúdo) já abre no editor de blocos.
+  const [d, setD] = useState<DadosCampanha>(() => {
+    const blocos = normalizarBlocos(props.inicial.blocos) ?? (props.inicial.html.trim() ? null : [blocoPadrao('texto')])
+    return { ...props.inicial, blocos, html: blocos ? blocosParaHtml(blocos) : props.inicial.html }
+  })
+  const blocos = d.blocos as Bloco[] | null
+  const mudarBlocos = (b: Bloco[]) => mudar({ blocos: b, html: blocosParaHtml(b) })
   const [quando, setQuando] = useState(props.agendadaPara)
   const [modo, setModo] = useState<'agora' | 'agendar'>(props.agendadaPara ? 'agendar' : 'agora')
   const [teste, setTeste] = useState(props.meuEmail)
@@ -101,14 +109,24 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
       </Secao>
 
       <Secao titulo="Conteúdo">
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="space-y-1.5">
-            <textarea value={d.html} onChange={(e) => mudar({ html: e.target.value })} spellCheck={false} aria-label="HTML do e-mail" placeholder="Cole aqui o HTML do e-mail" className="h-96 w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring" />
+        <div className="grid items-start gap-3 lg:grid-cols-2">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-sm">
+              <button type="button" onClick={() => { if (!blocos) { if (d.html.trim() && !window.confirm('Trocar para o editor de blocos? O HTML atual vira um bloco de HTML.')) return; mudarBlocos(d.html.trim() ? [{ tipo: 'html', html: d.html }] : [blocoPadrao('texto')]) } }}
+                className={`h-8 rounded-md px-3 font-medium ${blocos ? 'bg-accent' : 'text-muted-foreground hover:bg-accent'}`}>Blocos</button>
+              <button type="button" onClick={() => { if (blocos && window.confirm('Trocar para HTML? Os blocos viram HTML e não voltam a ser blocos.')) mudar({ blocos: null }) }}
+                className={`h-8 rounded-md px-3 font-medium ${blocos ? 'text-muted-foreground hover:bg-accent' : 'bg-accent'}`}>HTML</button>
+            </div>
+            {blocos ? (
+              <EditorBlocos blocos={blocos} aoMudar={mudarBlocos} />
+            ) : (
+              <textarea value={d.html} onChange={(e) => mudar({ html: e.target.value })} spellCheck={false} aria-label="HTML do e-mail" placeholder="Cole aqui o HTML do e-mail" className="h-96 w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring" />
+            )}
             <p className="text-xs text-muted-foreground">
               Personalização: {['%FIRSTNAME%', '%EMAIL%', '%UNSUBSCRIBELINK%', ...props.variaveis.slice(0, 3).map((v) => `%${v}%`)].join(' · ')}. Sem link de descadastro no texto, o Hub coloca o rodapé sozinho.
             </p>
           </div>
-          <iframe title="Prévia do e-mail" sandbox="" srcDoc={d.html || '<p style="font:14px Arial;color:#888;padding:16px">A prévia aparece aqui.</p>'} className="h-96 w-full rounded-md border border-border bg-white" />
+          <iframe title="Prévia do e-mail" sandbox="" srcDoc={d.html || '<p style="font:14px Arial;color:#888;padding:16px">A prévia aparece aqui.</p>'} className="h-[32rem] w-full rounded-md border border-border bg-white lg:sticky lg:top-4" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input type="email" value={teste} onChange={(e) => setTeste(e.target.value)} aria-label="E-mail para o teste" className={`${entrada} max-w-64`} />

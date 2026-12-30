@@ -157,19 +157,19 @@ export const STATUS_CAMPANHA: Record<string, string> = {
 }
 export type Campanha = {
   id: number; nome: string; assunto: string; pre_cabecalho: string; remetente_nome: string; remetente_email: string; responder_para: string
-  html: string; listas: number[]; segmento_id: number | null; status: string; agendada_para: string | null; iniciada_em: string | null
+  html: string; blocos: unknown; listas: number[]; segmento_id: number | null; status: string; agendada_para: string | null; iniciada_em: string | null
   concluida_em: string | null; destinatarios: number; erro: string | null; criado_em: string
 }
 export type ResumoCampanha = { total: number; fila: number; enviados: number; falhas: number; abertos: number; clicados: number; devolvidos: number; reclamacoes: number; descadastros: number }
 const RESUMO_ZERO: ResumoCampanha = { total: 0, fila: 0, enviados: 0, falhas: 0, abertos: 0, clicados: 0, devolvidos: 0, reclamacoes: 0, descadastros: 0 }
 
-export async function getCampanhas(): Promise<(Omit<Campanha, 'html'> & { resumo: ResumoCampanha | null })[]> {
+export async function getCampanhas(): Promise<(Omit<Campanha, 'html' | 'blocos'> & { resumo: ResumoCampanha | null })[]> {
   const db = getSupabaseAdminClient()
   if (!db) return []
   const { data } = await db.from('em_campanhas')
     .select('id,nome,assunto,pre_cabecalho,remetente_nome,remetente_email,responder_para,listas,segmento_id,status,agendada_para,iniciada_em,concluida_em,destinatarios,erro,criado_em')
     .order('criado_em', { ascending: false }).limit(100)
-  const linhas = (data ?? []) as Omit<Campanha, 'html'>[]
+  const linhas = (data ?? []) as Omit<Campanha, 'html' | 'blocos'>[]
   return Promise.all(linhas.map(async (k) => ({ ...k, resumo: k.iniciada_em ? await getResumoDaCampanha(k.id) : null })))
 }
 

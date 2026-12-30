@@ -43,7 +43,7 @@ export default async function CampanhaPage({ params, searchParams }: { params: P
         <EditorCampanha
           key={k.status}
           id={id}
-          inicial={{ nome: k.nome, assunto: k.assunto, pre_cabecalho: k.pre_cabecalho, remetente_nome: k.remetente_nome, remetente_email: k.remetente_email, responder_para: k.responder_para, html: k.html, listas: k.listas, segmento_id: k.segmento_id }}
+          inicial={{ nome: k.nome, assunto: k.assunto, pre_cabecalho: k.pre_cabecalho, remetente_nome: k.remetente_nome, remetente_email: k.remetente_email, responder_para: k.responder_para, html: k.html, blocos: k.blocos, listas: k.listas, segmento_id: k.segmento_id }}
           agendadaPara={paraCampo(k.agendada_para)}
           listas={listas.map((l) => ({ id: l.id, nome: l.nome }))}
           segmentos={segmentos.map((s) => ({ id: s.id, nome: s.nome }))}

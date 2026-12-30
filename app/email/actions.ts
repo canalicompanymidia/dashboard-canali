@@ -7,6 +7,7 @@ import { getColaborador, type Colaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
 import { ESTADO_INICIAL, gravarEstado, lerEstado } from '@/lib/email/importar-ac'
 import { enviarUm, gravarConfigEnvio, lerConfigEnvio, montar, type CampoVar } from '@/lib/email/envio'
+import { blocosParaHtml, normalizarBlocos } from '@/lib/email/blocos'
 import { normalizar } from '@/lib/email/segmento-tipos'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -337,6 +338,8 @@ export async function concluirImportacao(): Promise<void> {
 export type DadosCampanha = {
   nome: string; assunto: string; pre_cabecalho: string; remetente_nome: string; remetente_email: string; responder_para: string
   html: string; listas: number[]; segmento_id: number | null
+  /** Blocos do editor; null = HTML colado direto. */
+  blocos: unknown
 }
 const idsValidos = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100) : [])
 
@@ -360,10 +363,12 @@ export async function salvarCampanha(id: number, d: DadosCampanha): Promise<Resp
   const responder = limpo(d.responder_para, 254).toLowerCase()
   if (!EMAIL.test(remetente)) return falha('O e-mail do remetente não é válido.')
   if (responder && !EMAIL.test(responder)) return falha('O e-mail de resposta não é válido.')
-  const html = typeof d.html === 'string' ? d.html.slice(0, 400_000) : ''
+  // Com blocos, o HTML é sempre montado no servidor a partir deles.
+  const blocos = d.blocos == null ? null : normalizarBlocos(d.blocos)
+  const html = blocos ? blocosParaHtml(blocos) : typeof d.html === 'string' ? d.html.slice(0, 400_000) : ''
   const { data, error } = await s.db.from('em_campanhas').update({
     nome, assunto: limpo(d.assunto, 300), pre_cabecalho: limpo(d.pre_cabecalho, 300), remetente_nome: limpo(d.remetente_nome, 120),
-    remetente_email: remetente, responder_para: responder, html, listas: idsValidos(d.listas),
+    remetente_email: remetente, responder_para: responder, html, blocos, listas: idsValidos(d.listas),
     segmento_id: Number.isInteger(d.segmento_id) && (d.segmento_id as number) > 0 ? d.segmento_id : null, atualizado_em: new Date().toISOString(),
   }).eq('id', id).in('status', ['rascunho', 'agendada']).select('id')
   if (error) return falha('Não foi possível salvar.')
@@ -446,7 +451,7 @@ export async function controlarCampanha(id: number, acao: 'pausar' | 'retomar' |
 export async function duplicarCampanha(id: number): Promise<Resposta> {
   const s = await entrar()
   if (s.erro !== undefined) return falha(s.erro)
-  const { data: k } = await s.db.from('em_campanhas').select('nome,assunto,pre_cabecalho,remetente_nome,remetente_email,responder_para,html,listas,segmento_id').eq('id', id).maybeSingle()
+  const { data: k } = await s.db.from('em_campanhas').select('nome,assunto,pre_cabecalho,remetente_nome,remetente_email,responder_para,html,blocos,listas,segmento_id').eq('id', id).maybeSingle()
   if (!k) return falha('Campanha não encontrada.')
   const { data, error } = await s.db.from('em_campanhas').insert({ ...k, nome: `${k.nome} (cópia)`.slice(0, 160), criado_por: s.colab.email }).select('id').single()
   if (error) return falha('Não foi possível duplicar.')
@@ -474,4 +479,17 @@ export async function salvarLimitesDeEnvio(d: Dados): Promise<Resposta> {
   await gravarConfigEnvio(s.db, { ...(await lerConfigEnvio(s.db)), por_dia: porDia, por_minuto: porMinuto })
   revalidatePath('/email/campanhas')
   return { ok: true }
+}
+
+/** Autoriza o navegador a subir UMA imagem de e-mail e devolve o endereço público dela. */
+export async function pedirUploadDeImagem(nome: string, tamanho: number): Promise<{ ok: true; caminho: string; token: string; url: string } | { ok: false; erro: string }> {
+  const s = await entrar()
+  if (s.erro !== undefined) return { ok: false, erro: s.erro }
+  const ext = /\.(png|jpe?g|gif|webp)$/i.exec(typeof nome === 'string' ? nome : '')?.[1]?.toLowerCase()
+  if (!ext) return { ok: false, erro: 'Use uma imagem PNG, JPG, GIF ou WebP.' }
+  if (!Number.isFinite(tamanho) || tamanho <= 0 || tamanho > 5 * 1024 * 1024) return { ok: false, erro: 'A imagem precisa ter até 5 MB.' }
+  const caminho = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`
+  const { data, error } = await s.db.storage.from('email-imagens').createSignedUploadUrl(caminho)
+  if (error || !data) return { ok: false, erro: 'Não foi possível preparar o envio da imagem.' }
+  return { ok: true, caminho: data.path, token: data.token, url: s.db.storage.from('email-imagens').getPublicUrl(data.path).data.publicUrl }
 }
