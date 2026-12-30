@@ -9,6 +9,7 @@ import { requireColaborador } from '@/lib/auth'
 import { ROTULO_DO_PASSO, achatar, type Gatilho, type Passo } from '@/lib/email/automacao-tipos'
 import { getAutomacao, getAutomacoes, getCampos, getEmailsParaCondicao, getModelos, getListas, getNomesDeTags, getSegmentos } from '@/lib/email/dados'
 import { fDataHora, fNum } from '@/lib/email/formato'
+import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,6 +22,8 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
   const id = Number(bruto)
   const [a, tags, listas, campos, segmentos, automacoes, emails, modelos] = await Promise.all([getAutomacao(id), getNomesDeTags(), getListas(), getCampos(), getSegmentos(), getAutomacoes(), getEmailsParaCondicao(), getModelos()])
   if (!a) notFound()
+  const db = getSupabaseAdminClient()
+  const { data: formularios } = db ? await db.from('em_formularios').select('id,nome').order('nome') : { data: [] }
   const passos = (a.passos ?? []) as Passo[]
   const planos = achatar(passos)
   const nomeDoPasso = (pid: string | null) => { const i = planos.findIndex((p) => p.id === pid); return i === -1 ? '—' : `${i + 1}. ${ROTULO_DO_PASSO[planos[i].tipo]}` }
@@ -45,7 +48,7 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
       <ConstrutorAutomacao
         key={a.atualizado_em}
         id={id} nome={a.nome} status={a.status} gatilhos={(a.gatilhos ?? []) as Gatilho[]} passos={passos}
-        admin={colab.papel === 'admin'} resumo={a.resumo} emails={emails} modelos={modelos}
+        admin={colab.papel === 'admin'} resumo={a.resumo} emails={emails} modelos={modelos} formularios={(formularios ?? []) as { id: number; nome: string }[]}
         tags={tags} listas={listas.map((l) => ({ id: l.id, nome: l.nome }))}
         campos={campos.map((c) => ({ id: c.id, nome: c.nome, opcoes: c.opcoes ?? [] }))}
         segmentos={segmentos.map((s) => ({ id: s.id, nome: s.nome }))}

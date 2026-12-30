@@ -24,6 +24,7 @@ type Mapas = {
   passoPorMensagem: Map<string, string>; passoPorCampanha: Map<string, string>
   /** Imagem hospedada na ActiveCampaign → cópia no Hub. */
   imagens: Map<string, string>
+  formPorAc: Map<string, number>
 }
 
 const obj = (p: unknown): Record<string, unknown> => (p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {})
@@ -237,6 +238,10 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
       const alvo = m.campoPorAc.get(String(p.field))
       if (alvo) gatilhos.push({ tipo: 'campo', alvo, vezes, segmento: comSeg })
       else pend.push('Gatilho "Campo é alterado": o campo não existe no Hub.')
+    } else if (g.type === 'submit') {
+      const alvo = m.formPorAc.get(String(g.relid ?? ''))
+      if (alvo) gatilhos.push({ tipo: 'form', alvo, vezes, segmento: comSeg })
+      else pend.push('Gatilho por envio de formulário: esse formulário não foi trazido para o Hub.')
     } else if (g.type === 'read' || g.type === 'click') {
       gatilhos.push({ tipo: g.type === 'read' ? 'abriu' : 'clicou', alvo: 0, vezes, segmento: comSeg })
     } else if (g.type === 'layer') {
@@ -252,7 +257,7 @@ function converterUma(blocosAc: Bloco[], gatilhosAc: GatilhoAc[], m: Mapas, mens
 
 export type EstadoConversao = { versao: number; cursor: number; convertidas: number; com_pendencia: number; puladas: number; erro: string | null; terminou_em: string | null }
 /** Aumente para o cron refazer a conversão do zero. */
-export const VERSAO_DO_CONVERSOR = 4
+export const VERSAO_DO_CONVERSOR = 5
 
 export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): Promise<EstadoConversao | null> {
   const inicio = Date.now()
@@ -314,6 +319,7 @@ export async function converterAutomacoes(db: SupabaseClient, prazoMs: number): 
       campoPorAc: new Map(campos.filter((c) => c.ac_id != null).map((c) => [String(c.ac_id), c.id])),
       autoPorAc: new Map([...noHub].map(([ac, x]) => [ac, x.id])),
       passoPorMensagem, passoPorCampanha, imagens: await lerMapaDeImagens(db),
+      formPorAc: new Map((((await db.from('em_formularios').select('id,ac_id').not('ac_id', 'is', null)).data ?? []) as { id: number; ac_id: number }[]).map((f) => [String(f.ac_id), f.id])),
       segmentos: new Map(((segs ?? []) as { ac_id: string; dados: { v2?: { data?: { attributes?: SegAc }[] } } }[]).map((s) => [s.ac_id, s.dados.v2?.data?.[0]?.attributes ?? {}])),
     }
 

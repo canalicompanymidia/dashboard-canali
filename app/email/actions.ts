@@ -757,3 +757,32 @@ export async function excluirModelo(id: number): Promise<Resposta> {
   if (error) return falha('Não foi possível excluir o modelo.')
   return { ok: true }
 }
+
+/* ---------- formulários ---------- */
+
+export async function salvarFormulario(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  if (!nome) return falha('Dê um nome ao formulário.')
+  const depois = limpo(d.depois, 2000)
+  if (depois && !/^https:\/\/[^\s]+$/i.test(depois)) return falha('A página depois do envio precisa começar com https://')
+  const tags = await prepararTags(limpo(d.tags, 1000).split(',').map((t) => t.trim()).filter(Boolean))
+  if (!tags.ok) return falha(tags.erro)
+  const lista = /^\d+$/.test(d.lista ?? '') ? Number(d.lista) : null
+  if (!lista && !tags.ids.length && id == null) return falha('Escolha uma lista ou informe pelo menos uma tag.')
+  const linha = { nome, campos: ['email', 'nome_email', 'nome_email_telefone'].includes(d.campos) ? d.campos : 'nome_email', lista_id: lista, ...(id == null || tags.ids.length ? { tags: tags.ids } : {}), depois, botao: limpo(d.botao, 60) || 'Enviar', ativo: d.ativo !== 'nao' }
+  const { error } = id == null ? await s.db.from('em_formularios').insert(linha) : await s.db.from('em_formularios').update(linha).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+export async function excluirFormulario(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_formularios').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}

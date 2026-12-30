@@ -6,7 +6,7 @@ import { normalizar as normalizarCondicoes, type Definicao } from '@/lib/email/s
 
 export type Gatilho = {
   /** abriu e clicou valem para qualquer e-mail enviado pelo Hub (alvo 0). */
-  tipo: 'tag' | 'lista' | 'campo' | 'abriu' | 'clicou'
+  tipo: 'tag' | 'lista' | 'campo' | 'abriu' | 'clicou' | 'form'
   alvo: number
   /** uma = cada contato entra uma vez só; varias = entra de novo a cada evento. */
   vezes: 'uma' | 'varias'
@@ -105,7 +105,7 @@ export function normalizarGatilhos(bruto: unknown): { gatilhos: Gatilho[] } | { 
   for (const g of bruto.slice(0, 20) as Partial<Gatilho>[]) {
     // Lista com alvo 0 = qualquer lista.
     const alvo = g?.tipo === 'abriu' || g?.tipo === 'clicou' || (g?.tipo === 'lista' && !g.alvo) ? 0 : inteiro(g?.alvo)
-    if (!g || !['tag', 'lista', 'campo', 'abriu', 'clicou'].includes(g.tipo as string) || alvo == null) return { erro: 'Complete o gatilho: escolha a tag, a lista ou o campo.' }
+    if (!g || !['tag', 'lista', 'campo', 'abriu', 'clicou', 'form'].includes(g.tipo as string) || alvo == null) return { erro: 'Complete o gatilho: escolha a tag, a lista, o campo ou o formulário.' }
     let segmento: Definicao | null = null
     if (g.segmento && g.segmento.grupos?.some((x) => x.cond?.length)) {
       const r = normalizarCondicoes(g.segmento)

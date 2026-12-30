@@ -308,6 +308,7 @@ const GATILHOS: { tipo: Gatilho['tipo']; rotulo: string }[] = [
   { tipo: 'tag', rotulo: 'Tag é adicionada' },
   { tipo: 'lista', rotulo: 'Inscreve-se em uma lista' },
   { tipo: 'campo', rotulo: 'Campo é alterado' },
+  { tipo: 'form', rotulo: 'Envia um formulário' },
   { tipo: 'abriu', rotulo: 'Abre um e-mail' },
   { tipo: 'clicou', rotulo: 'Clica em um link de e-mail' },
 ]
@@ -334,7 +335,7 @@ function moverPasso(ps: Passo[], id: string, pai: string | null, ramo: 'sim' | '
   return emNo(sem)
 }
 
-export function ConstrutorAutomacao(props: { id: number; nome: string; status: string; gatilhos: Gatilho[]; passos: Passo[]; admin: boolean; resumo: ResumoAutomacao; automacoes: Item[]; modelos?: ModeloItem[] } & Opcoes) {
+export function ConstrutorAutomacao(props: { id: number; nome: string; status: string; gatilhos: Gatilho[]; passos: Passo[]; admin: boolean; resumo: ResumoAutomacao; automacoes: Item[]; modelos?: ModeloItem[]; formularios?: Item[] } & Opcoes) {
   const router = useRouter()
   const [nome, setNome] = useState(props.nome)
   const [status, setStatus] = useState(props.status)
@@ -354,7 +355,7 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
   const emails = [...todos.filter((p) => p.tipo === 'email').map((p) => ({ id: `p:${p.id}`, nome: `Passo ${todos.indexOf(p) + 1}: ${p.assunto || 'sem assunto'}` })), ...(props.emails ?? [])]
   const ctx: Ctx = { modelos: props.modelos ?? [], emails, tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) }, arrastando, arrastar: setArrastando,
     soltar: (pai, ramo, indice) => { const id = arrastando; setArrastando(null); if (id) setPassos((ps) => moverPasso(ps, id, pai, ramo, indice)) } }
-  const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : t === 'campo' ? props.campos : [])
+  const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : t === 'campo' ? props.campos : t === 'form' ? (props.formularios ?? []) : [])
   const semAlvo = (t: Gatilho['tipo']) => t === 'abriu' || t === 'clicou'
   const atual = editando && editando !== 'gatilhos' ? todos.find((p) => p.id === editando) : undefined
   const e = atual ? props.resumo.emails[atual.id] : undefined

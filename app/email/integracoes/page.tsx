@@ -1,4 +1,4 @@
-import { criarChaveDeApi, excluirPlanilha, excluirRegraHotmart, excluirWebhook, salvarRegraHotmart, revogarChaveDeApi, salvarPlanilha, salvarWebhook, sincronizarPlanilhaAgora } from '@/app/email/actions'
+import { criarChaveDeApi, excluirFormulario, salvarFormulario, excluirPlanilha, excluirRegraHotmart, excluirWebhook, salvarRegraHotmart, revogarChaveDeApi, salvarPlanilha, salvarWebhook, sincronizarPlanilhaAgora } from '@/app/email/actions'
 import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
 import Link from 'next/link'
 
@@ -18,16 +18,18 @@ const EVENTOS: Record<string, string> = { subscribe: 'Inscrição', unsubscribe:
 type Chave = { id: number; nome: string; prefixo: string; criado_em: string; ultimo_uso: string | null }
 type Webhook = { id: number; nome: string; url: string; eventos: string[]; lista_id: number | null; status: string }
 type Regra = { id: number; nome: string; evento: string; produto_id: string; lista_id: number | null; tags: number[]; status: string; aplicacoes: number; ultima_em: string | null }
+type Formulario = { id: number; nome: string; chave: string; campos: string; lista_id: number | null; tags: number[]; depois: string; botao: string; ativo: boolean; entradas: number; ultima_em: string | null }
 type Planilha = { id: number; nome: string; planilha_id: string; aba: string; listas: number[]; tags: number[]; atualizar: boolean; ativo: boolean; sincronizado_em: string | null; resultado: Record<string, number> | null; erro: string | null; linhas_lidas: number }
 
-const ABAS = [['hotmart', 'Hotmart'], ['webhooks', 'Webhooks'], ['planilhas', 'Google Sheets'], ['api', 'API']] as const
+const ABAS = [['formularios', 'Formulários'], ['hotmart', 'Hotmart'], ['webhooks', 'Webhooks'], ['planilhas', 'Google Sheets'], ['api', 'API']] as const
 
 export default async function IntegracoesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const colab = await requireColaborador()
   const pedida = (await searchParams).aba
-  const aba = ABAS.some(([a]) => a === pedida) ? pedida : 'hotmart'
+  const aba = ABAS.some(([a]) => a === pedida) ? pedida : 'formularios'
   const admin = colab.papel === 'admin'
   const db = getSupabaseAdminClient()
+  const { data: formularios } = db ? await db.from('em_formularios').select('*').order('id') : { data: [] }
   const [regras, produtos] = await Promise.all([
     db ? db.from('em_regras_hotmart').select('*').order('id') : null,
     db ? db.rpc('em_hotmart_produtos') : null,
@@ -63,6 +65,16 @@ export default async function IntegracoesPage({ searchParams }: { searchParams: 
     { nome: 'tags', rotulo: 'Adicionar tags', ajuda: r?.tags?.length ? `Já aplica ${r.tags.length} tag(s). Preencha só para trocar.` : 'Separadas por vírgula.' },
     { nome: 'status', rotulo: 'Status', tipo: 'select', obrigatorio: true, valor: r?.status ?? 'ensaio', opcoes: [{ valor: 'inativo', rotulo: 'Inativo' }, { valor: 'ensaio', rotulo: 'Ensaio (só conta quantas vezes valeria)' }, { valor: 'ativo', rotulo: 'Ativo (só administradores)' }] },
   ]
+  const formFormulario = (f?: Formulario): CampoForm[] => [
+    { nome: 'nome', rotulo: 'Nome', obrigatorio: true, valor: f?.nome },
+    { nome: 'campos', rotulo: 'O que o formulário pede', tipo: 'select', obrigatorio: true, valor: f?.campos ?? 'nome_email', opcoes: [{ valor: 'email', rotulo: 'Só o e-mail' }, { valor: 'nome_email', rotulo: 'Nome e e-mail' }, { valor: 'nome_email_telefone', rotulo: 'Nome, e-mail e telefone' }] },
+    { nome: 'lista', rotulo: 'Inscrever na lista', tipo: 'select', valor: f?.lista_id ? String(f.lista_id) : '', opcoes: opLista },
+    { nome: 'tags', rotulo: 'Adicionar tags', ajuda: f?.tags?.length ? `Já aplica ${f.tags.length} tag(s). Preencha só para trocar.` : 'Separadas por vírgula.' },
+    { nome: 'depois', rotulo: 'Página depois do envio', valor: f?.depois, ajuda: 'Endereço completo, com https://. Em branco, mostra "Recebido!".' },
+    { nome: 'botao', rotulo: 'Texto do botão', valor: f?.botao ?? 'Enviar' },
+    { nome: 'ativo', rotulo: 'Situação', tipo: 'select', valor: f && !f.ativo ? 'nao' : 'sim', opcoes: [{ valor: 'sim', rotulo: 'Recebendo envios' }, { valor: 'nao', rotulo: 'Desligado' }] },
+  ]
+  const codigo = (f: Formulario) => `<form action="${urlBase()}/e/f/${f.chave}" method="post">\n${f.campos !== 'email' ? '  <input name="nome" placeholder="Nome">\n' : ''}  <input name="email" type="email" placeholder="E-mail" required>\n${f.campos === 'nome_email_telefone' ? '  <input name="telefone" type="tel" placeholder="Telefone">\n' : ''}  <input name="site" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px">\n  <button>${f.botao || 'Enviar'}</button>\n</form>`
   const formPlanilha = (p?: Planilha): CampoForm[] => [
     { nome: 'nome', rotulo: 'Nome', obrigatorio: true, valor: p?.nome },
     { nome: 'endereco', rotulo: 'Endereço da planilha', obrigatorio: true, valor: p ? `https://docs.google.com/spreadsheets/d/${p.planilha_id}` : '', ajuda: conta ? `Compartilhe a planilha (Leitor) com ${conta.client_email}` : 'A conta de serviço do Google ainda não está cadastrada.' },
@@ -83,6 +95,43 @@ export default async function IntegracoesPage({ searchParams }: { searchParams: 
           </Link>
         ))}
       </nav>
+
+      {aba === 'formularios' ? (
+        <>
+          <Cabecalho titulo="Formulários">
+            <DialogoForm gatilho="Adicionar formulário" titulo="Formulário" campos={formFormulario()} acao={salvarFormulario.bind(null, null)} />
+          </Cabecalho>
+          <p className="mb-3 text-sm text-muted-foreground">Cada formulário tem um link próprio e um código para colar no site. Quem envia entra na lista e recebe as tags.</p>
+          <Quadro>
+            {(formularios ?? []).length ? (
+              <table className="w-full min-w-[760px] text-sm">
+                <thead><tr><th className={TH}>Nome</th><th className={TH}>Destino</th><th className={TH}>Situação</th><th className={`${TH} text-right`}>Envios</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+                <tbody>
+                  {((formularios ?? []) as Formulario[]).map((f) => (
+                    <tr key={f.id} className="align-top">
+                      <td className={TD}>
+                        <span className="font-medium">{f.nome}</span>
+                        <a href={`${urlBase()}/e/f/${f.chave}`} target="_blank" rel="noreferrer" className="block text-xs text-muted-foreground hover:underline">Abrir o link do formulário</a>
+                        <details className="mt-1 text-xs">
+                          <summary className="cursor-pointer text-muted-foreground">Código para o site</summary>
+                          <pre className="mt-1 max-w-md overflow-x-auto rounded-md border border-border bg-background p-2 whitespace-pre-wrap break-all">{codigo(f)}</pre>
+                        </details>
+                      </td>
+                      <td className={`${TD} text-muted-foreground`}>{f.lista_id ? (nomeDaLista.get(f.lista_id) ?? 'lista removida') : 'sem lista'}{f.tags.length ? ` · ${f.tags.length} tag(s)` : ''}</td>
+                      <td className={TD}><Selo status={f.ativo ? 'ativo' : 'inativo'}>{f.ativo ? 'Recebendo' : 'Desligado'}</Selo></td>
+                      <td className={`${TD} tabular text-right`} title={f.ultima_em ? `Último: ${fDataHora(f.ultima_em)}` : undefined}>{fNum(f.entradas)}</td>
+                      <td className={`${TD} text-right whitespace-nowrap`}>
+                        <DialogoForm gatilho="Editar" variante="ghost" titulo="Formulário" campos={formFormulario(f)} acao={salvarFormulario.bind(null, f.id)} />
+                        {admin ? <BotaoAcao acao={excluirFormulario.bind(null, f.id)} confirmar="Excluir o formulário?" lixeira>Excluir</BotaoAcao> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <Vazio dica='Clique em "Adicionar formulário".'>Nenhum formulário ainda.</Vazio>}
+          </Quadro>
+        </>
+      ) : null}
 
       {aba === 'hotmart' ? (
         <>
