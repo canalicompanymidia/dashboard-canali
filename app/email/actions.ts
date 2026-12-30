@@ -12,6 +12,7 @@ import { enviarUm, gravarConfigEnvio, lerConfigEnvio, montar, type CampoVar } fr
 import { normalizarGatilhos, normalizarPassos } from '@/lib/email/automacao-tipos'
 import { criarExecucao } from '@/lib/email/automacoes'
 import { blocosParaHtml, normalizarBlocos } from '@/lib/email/blocos'
+import { EVENTOS_HOTMART } from '@/lib/email/hotmart'
 import { idDaPlanilha, sincronizarPlanilhas } from '@/lib/email/planilhas'
 import { normalizar } from '@/lib/email/segmento-tipos'
 import { urlSegura } from '@/lib/email/webhooks'
@@ -675,4 +676,32 @@ export async function sincronizarPlanilhaAgora(id: number): Promise<Resposta> {
   if (r.motivo !== 'ok') return falha(r.motivo)
   const { data } = await s.db.from('em_planilhas').select('erro').eq('id', id).maybeSingle()
   return data?.erro ? falha(data.erro) : { ok: true }
+}
+
+export async function salvarRegraHotmart(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 160)
+  if (!nome) return falha('Dê um nome à regra.')
+  if (!EVENTOS_HOTMART.some((e) => e.valor === d.evento)) return falha('Escolha o evento da Hotmart.')
+  const status = ['inativo', 'ensaio', 'ativo'].includes(d.status) ? d.status : 'inativo'
+  if (status === 'ativo' && s.colab.papel !== 'admin') return falha('Só administradores podem ativar uma regra. Você pode salvar como Ensaio.')
+  const tags = await prepararTags(limpo(d.tags, 1000).split(',').map((t) => t.trim()).filter(Boolean))
+  if (!tags.ok) return falha(tags.erro)
+  const lista = /^\d+$/.test(d.lista ?? '') ? Number(d.lista) : null
+  if (!lista && !tags.ids.length && id == null) return falha('Escolha uma lista ou informe pelo menos uma tag.')
+  const linha = { nome, evento: d.evento, produto_id: limpo(d.produto, 40), lista_id: lista, ...(id == null || tags.ids.length ? { tags: tags.ids } : {}), status }
+  const { error } = id == null ? await s.db.from('em_regras_hotmart').insert(linha) : await s.db.from('em_regras_hotmart').update(linha).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
+}
+
+export async function excluirRegraHotmart(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_regras_hotmart').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/integracoes')
+  return { ok: true }
 }

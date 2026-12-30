@@ -1,3 +1,4 @@
+import { aplicarRegrasHotmart } from '@/lib/email/hotmart'
 import { NextResponse } from 'next/server'
 
 import { verifyHotmartAuth } from '@/lib/webhooks/auth'
@@ -53,6 +54,9 @@ export async function POST(request: Request) {
     })
     return NextResponse.json({ ok: false, error: 'JSON inválido.' }, { status: 400 })
   }
+
+  // E-mail Marketing: regras "evento → lista e tags" (inclui eventos sem venda, como abandono de carrinho).
+  await aplicarRegrasHotmart(json)
 
   const transaction = normalizeHotmart(json)
 

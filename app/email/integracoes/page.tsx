@@ -1,10 +1,11 @@
-import { criarChaveDeApi, excluirPlanilha, excluirWebhook, revogarChaveDeApi, salvarPlanilha, salvarWebhook, sincronizarPlanilhaAgora } from '@/app/email/actions'
+import { criarChaveDeApi, excluirPlanilha, excluirRegraHotmart, excluirWebhook, salvarRegraHotmart, revogarChaveDeApi, salvarPlanilha, salvarWebhook, sincronizarPlanilhaAgora } from '@/app/email/actions'
 import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
 import { Cabecalho, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { getListas } from '@/lib/email/dados'
 import { urlBase } from '@/lib/email/envio'
 import { fDataHora, fNum } from '@/lib/email/formato'
+import { EVENTOS_HOTMART } from '@/lib/email/hotmart'
 import { contaDoGoogle } from '@/lib/email/planilhas'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
@@ -14,12 +15,17 @@ const STATUS: Record<string, string> = { inativo: 'Inativo', ensaio: 'Ensaio', a
 const EVENTOS: Record<string, string> = { subscribe: 'Inscrição', unsubscribe: 'Cancelamento' }
 type Chave = { id: number; nome: string; prefixo: string; criado_em: string; ultimo_uso: string | null }
 type Webhook = { id: number; nome: string; url: string; eventos: string[]; lista_id: number | null; status: string }
+type Regra = { id: number; nome: string; evento: string; produto_id: string; lista_id: number | null; tags: number[]; status: string; aplicacoes: number; ultima_em: string | null }
 type Planilha = { id: number; nome: string; planilha_id: string; aba: string; listas: number[]; tags: number[]; atualizar: boolean; ativo: boolean; sincronizado_em: string | null; resultado: Record<string, number> | null; erro: string | null; linhas_lidas: number }
 
 export default async function IntegracoesPage() {
   const colab = await requireColaborador()
   const admin = colab.papel === 'admin'
   const db = getSupabaseAdminClient()
+  const [regras, produtos] = await Promise.all([
+    db ? db.from('em_regras_hotmart').select('*').order('id') : null,
+    db ? db.rpc('em_hotmart_produtos') : null,
+  ])
   const [listas, chaves, webhooks, planilhas, entregas] = await Promise.all([
     getListas(),
     db ? db.from('em_api_chaves').select('id,nome,prefixo,criado_em,ultimo_uso').order('id') : null,
@@ -39,6 +45,17 @@ export default async function IntegracoesPage() {
     { nome: 'evento', rotulo: 'Avisar quando', tipo: 'select', obrigatorio: true, valor: !w ? 'subscribe' : w.eventos.length > 1 ? 'ambos' : w.eventos[0], opcoes: [{ valor: 'subscribe', rotulo: 'O contato se inscreve' }, { valor: 'unsubscribe', rotulo: 'O contato cancela a inscrição' }, { valor: 'ambos', rotulo: 'Os dois' }] },
     { nome: 'lista', rotulo: 'Lista', tipo: 'select', valor: w?.lista_id ? String(w.lista_id) : '', opcoes: opLista, ajuda: 'Sem escolher, vale para todas as listas.' },
     { nome: 'status', rotulo: 'Status', tipo: 'select', obrigatorio: true, valor: w?.status ?? 'ensaio', opcoes: [{ valor: 'inativo', rotulo: 'Inativo' }, { valor: 'ensaio', rotulo: 'Ensaio (só registra o que enviaria)' }, { valor: 'ativo', rotulo: 'Ativo (só administradores)' }] },
+  ]
+  const opProduto = ((produtos?.data ?? []) as { id: string; nome: string }[]).map((p) => ({ valor: p.id, rotulo: `${p.nome} (${p.id})` }))
+  const nomeDoProduto = new Map(opProduto.map((p) => [p.valor, p.rotulo]))
+  const nomeDoEvento = new Map(EVENTOS_HOTMART.map((e) => [e.valor, e.rotulo]))
+  const formRegra = (r?: Regra): CampoForm[] => [
+    { nome: 'nome', rotulo: 'Nome', obrigatorio: true, valor: r?.nome },
+    { nome: 'evento', rotulo: 'Quando a Hotmart avisar', tipo: 'select', obrigatorio: true, valor: r?.evento, opcoes: EVENTOS_HOTMART },
+    { nome: 'produto', rotulo: 'Produto', tipo: 'select', valor: r?.produto_id ?? '', opcoes: opProduto, ajuda: 'Sem escolher, vale para todos os produtos.' },
+    { nome: 'lista', rotulo: 'Inscrever na lista', tipo: 'select', valor: r?.lista_id ? String(r.lista_id) : '', opcoes: opLista },
+    { nome: 'tags', rotulo: 'Adicionar tags', ajuda: r?.tags?.length ? `Já aplica ${r.tags.length} tag(s). Preencha só para trocar.` : 'Separadas por vírgula.' },
+    { nome: 'status', rotulo: 'Status', tipo: 'select', obrigatorio: true, valor: r?.status ?? 'ensaio', opcoes: [{ valor: 'inativo', rotulo: 'Inativo' }, { valor: 'ensaio', rotulo: 'Ensaio (só conta quantas vezes valeria)' }, { valor: 'ativo', rotulo: 'Ativo (só administradores)' }] },
   ]
   const formPlanilha = (p?: Planilha): CampoForm[] => [
     { nome: 'nome', rotulo: 'Nome', obrigatorio: true, valor: p?.nome },
@@ -105,6 +122,35 @@ export default async function IntegracoesPage() {
               </tbody>
             </table>
           ) : <Vazio>Nenhum webhook ainda.</Vazio>}
+        </Quadro>
+      </div>
+
+      <div className="mt-10">
+        <Cabecalho titulo="Hotmart">
+          <DialogoForm gatilho="Adicionar uma regra" titulo="Regra da Hotmart" campos={formRegra()} acao={salvarRegraHotmart.bind(null, null)} />
+        </Cabecalho>
+        <p className="mb-3 text-sm text-muted-foreground">Quando a Hotmart avisa um evento, o Hub coloca o comprador na lista e aplica as tags. Descadastrados e devolvidos ficam de fora.</p>
+        <Quadro>
+          {(regras?.data ?? []).length ? (
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr><th className={TH}>Nome</th><th className={TH}>Quando</th><th className={TH}>Destino</th><th className={TH}>Status</th><th className={`${TH} text-right`}>Vezes</th><th className={TH}><span className="sr-only">Ações</span></th></tr></thead>
+              <tbody>
+                {((regras?.data ?? []) as Regra[]).map((r) => (
+                  <tr key={r.id}>
+                    <td className={`${TD} font-medium`}>{r.nome}</td>
+                    <td className={`${TD} text-muted-foreground`}>{nomeDoEvento.get(r.evento) ?? r.evento}<span className="block text-xs">{r.produto_id ? (nomeDoProduto.get(r.produto_id) ?? `produto ${r.produto_id}`) : 'todos os produtos'}</span></td>
+                    <td className={`${TD} text-muted-foreground`}>{r.lista_id ? (nomeDaLista.get(r.lista_id) ?? 'lista removida') : 'sem lista'}{r.tags.length ? ` · ${r.tags.length} tag(s)` : ''}</td>
+                    <td className={`${TD} ${r.status === 'inativo' ? 'text-muted-foreground' : ''}`}>{STATUS[r.status]}</td>
+                    <td className={`${TD} tabular text-right`} title={r.ultima_em ? `Última: ${fDataHora(r.ultima_em)}` : undefined}>{fNum(r.aplicacoes)}</td>
+                    <td className={`${TD} text-right whitespace-nowrap`}>
+                      <DialogoForm gatilho="Editar" variante="ghost" titulo="Regra da Hotmart" campos={formRegra(r)} acao={salvarRegraHotmart.bind(null, r.id)} />
+                      {admin ? <BotaoAcao acao={excluirRegraHotmart.bind(null, r.id)} confirmar="Excluir a regra?" className="text-destructive">Excluir</BotaoAcao> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <Vazio>Nenhuma regra ainda.</Vazio>}
         </Quadro>
       </div>
 
