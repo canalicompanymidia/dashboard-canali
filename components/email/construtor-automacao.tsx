@@ -16,7 +16,7 @@ import { blocosParaHtml, type Bloco } from '@/lib/email/blocos'
 import type { ResumoAutomacao } from '@/lib/email/dados'
 
 type Item = { id: number; nome: string }
-type Ctx = Opcoes & { automacoes: Item[]; resumo: ResumoAutomacao; todos: Passo[]; editar: (id: string) => void }
+type Ctx = Opcoes & { automacoes: Item[]; resumo: ResumoAutomacao; todos: Passo[]; editar: (id: string) => void; arrastando: string | null; arrastar: (id: string | null) => void; soltar: (pai: string | null, ramo: 'sim' | 'nao' | null, indice: number) => void }
 
 const entrada = 'h-9 min-w-0 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring'
 const icone = 'flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30'
@@ -171,8 +171,18 @@ const VISUAL: Record<string, { Icone: typeof Mail; cor: string }> = {
 const Linha = () => <div className="h-5 w-px shrink-0 bg-border" aria-hidden />
 
 /** O "+" entre dois passos: abre a lista de ações para inserir ali. */
-function Mais({ aoEscolher }: { aoEscolher: (tipo: Passo['tipo']) => void }) {
+function Mais({ aoEscolher, aoSoltar, arrastando }: { aoEscolher: (tipo: Passo['tipo']) => void; aoSoltar: () => void; arrastando: boolean }) {
   const [aberto, setAberto] = useState(false)
+  const [sobre, setSobre] = useState(false)
+  // Com um cartão no ar, o "+" vira o lugar de soltar.
+  if (arrastando) {
+    return (
+      <div onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setSobre(true) }} onDragLeave={() => setSobre(false)} onDrop={(e) => { e.preventDefault(); setSobre(false); aoSoltar() }}
+        className={`flex h-9 w-64 shrink-0 items-center justify-center rounded-lg border border-dashed text-xs transition-colors ${sobre ? 'border-foreground bg-accent text-foreground' : 'border-border bg-card/60 text-muted-foreground'}`}>
+        Solte aqui
+      </div>
+    )
+  }
   return (
     <Popover open={aberto} onOpenChange={setAberto}>
       <PopoverTrigger asChild>
@@ -207,8 +217,9 @@ function No({ p, ctx }: { p: Passo; ctx: Ctx }) {
   const passaram = ctx.resumo.passos[p.id]
   const texto = resumo(p, ctx)
   return (
-    <button type="button" onClick={() => ctx.editar(p.id)} title={passaram ? `${fNum(passaram)} contatos passaram por aqui` : undefined}
-      className="relative flex w-64 shrink-0 items-center gap-3 rounded-lg border border-border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-ring">
+    <button type="button" onClick={() => ctx.editar(p.id)} title={passaram ? `${fNum(passaram)} contatos passaram por aqui` : 'Clique para editar; arraste para mover'}
+      draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.id); setTimeout(() => ctx.arrastar(p.id), 0) }} onDragEnd={() => ctx.arrastar(null)}
+      className={`relative flex w-64 shrink-0 cursor-grab items-center gap-3 rounded-lg border border-border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-ring active:cursor-grabbing ${ctx.arrastando === p.id ? 'opacity-40' : ''}`}>
       <span className={`flex size-9 shrink-0 items-center justify-center rounded-md ${v.cor}`}><v.Icone className="size-4" /></span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium">{ROTULO_DO_PASSO[p.tipo]}</span>
@@ -220,13 +231,16 @@ function No({ p, ctx }: { p: Passo; ctx: Ctx }) {
 }
 
 /** Uma sequência do fluxo, de cima para baixo, com "+" entre os passos. O Se/Senão abre dois ramos lado a lado. */
-function Sequencia({ passos, aoMudar, ctx }: { passos: Passo[]; aoMudar: (p: Passo[]) => void; ctx: Ctx }) {
+function Sequencia({ passos, aoMudar, ctx, pai = null, ramo = null }: { passos: Passo[]; aoMudar: (p: Passo[]) => void; ctx: Ctx; pai?: string | null; ramo?: 'sim' | 'nao' | null }) {
+  // Não se solta um Se/Senão dentro dele mesmo.
+  const dentroDoArrastado = Boolean(ctx.arrastando && pai && achatar(ctx.todos.filter((x) => x.id === ctx.arrastando)).some((x) => x.id === pai))
+  const alvo = (i: number) => ({ arrastando: Boolean(ctx.arrastando) && !dentroDoArrastado, aoSoltar: () => ctx.soltar(pai, ramo, i) })
   const inserir = (i: number, tipo: Passo['tipo']) => { const novo = passoPadrao(tipo); aoMudar([...passos.slice(0, i), novo, ...passos.slice(i)]); ctx.editar(novo.id) }
   const trocar = (i: number, parte: Partial<Passo>) => aoMudar(passos.map((p, j) => (j === i ? { ...p, ...parte } : p)))
   return (
     <div className="flex flex-col items-center">
       <Linha />
-      <Mais aoEscolher={(t) => inserir(0, t)} />
+      <Mais aoEscolher={(t) => inserir(0, t)} {...alvo(0)} />
       {passos.map((p, i) => (
         <Fragment key={p.id}>
           <Linha />
@@ -235,11 +249,11 @@ function Sequencia({ passos, aoMudar, ctx }: { passos: Passo[]; aoMudar: (p: Pas
             <>
               <Linha />
               <div className="flex">
-                {(['sim', 'nao'] as const).map((ramo, k) => (
-                  <div key={ramo} className={`relative flex min-w-72 flex-col items-center px-4 pt-5 before:absolute before:top-0 before:h-px before:bg-border ${k === 0 ? 'before:right-0 before:left-1/2' : 'before:right-1/2 before:left-0'}`}>
+                {(['sim', 'nao'] as const).map((r, k) => (
+                  <div key={r} className={`relative flex min-w-72 flex-col items-center px-4 pt-5 before:absolute before:top-0 before:h-px before:bg-border ${k === 0 ? 'before:right-0 before:left-1/2' : 'before:right-1/2 before:left-0'}`}>
                     <div className="absolute top-0 left-1/2 h-5 w-px bg-border" aria-hidden />
-                    <span className={`rounded-full border bg-card px-2.5 py-0.5 text-xs font-medium ${ramo === 'sim' ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/50 text-rose-600 dark:text-rose-400'}`}>{ramo === 'sim' ? 'Sim' : 'Não'}</span>
-                    <Sequencia passos={p[ramo] ?? []} aoMudar={(n) => trocar(i, { [ramo]: n })} ctx={ctx} />
+                    <span className={`rounded-full border bg-card px-2.5 py-0.5 text-xs font-medium ${r === 'sim' ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/50 text-rose-600 dark:text-rose-400'}`}>{r === 'sim' ? 'Sim' : 'Não'}</span>
+                    <Sequencia passos={p[r] ?? []} aoMudar={(n) => trocar(i, { [r]: n })} ctx={ctx} pai={p.id} ramo={r} />
                   </div>
                 ))}
               </div>
@@ -247,7 +261,7 @@ function Sequencia({ passos, aoMudar, ctx }: { passos: Passo[]; aoMudar: (p: Pas
           ) : p.tipo === 'fim' || p.tipo === 'ir_para' ? null : (
             <>
               <Linha />
-              <Mais aoEscolher={(t) => inserir(i + 1, t)} />
+              <Mais aoEscolher={(t) => inserir(i + 1, t)} {...alvo(i + 1)} />
             </>
           )}
         </Fragment>
@@ -268,6 +282,22 @@ function emTodas(ps: Passo[], f: (lista: Passo[]) => Passo[]): Passo[] {
   return f(ps).map((p) => (p.tipo === 'se' ? { ...p, sim: emTodas(p.sim ?? [], f), nao: emTodas(p.nao ?? [], f) } : p))
 }
 
+/** Tira o passo de onde está e o coloca na posição `indice` da sequência (pai, ramo); pai nulo = fluxo principal. */
+function moverPasso(ps: Passo[], id: string, pai: string | null, ramo: 'sim' | 'nao' | null, indice: number): Passo[] {
+  const lista = (arv: Passo[]) => (pai == null ? arv : (achatar(arv).find((p) => p.id === pai)?.[ramo ?? 'sim'] ?? null))
+  const antes = lista(ps)
+  if (!antes) return ps
+  const de = antes.findIndex((p) => p.id === id)
+  let item: Passo | undefined
+  const sem = emTodas(ps, (l) => l.filter((p) => { if (p.id !== id) return true; item = p; return false }))
+  if (!item || (pai != null && achatar([item]).some((p) => p.id === pai))) return ps
+  const i = de >= 0 && de < indice ? indice - 1 : indice
+  const por = (l: Passo[]) => [...l.slice(0, i), item as Passo, ...l.slice(i)]
+  if (pai == null) return por(sem)
+  const emNo = (l: Passo[]): Passo[] => l.map((p) => (p.id === pai ? { ...p, [ramo ?? 'sim']: por(p[ramo ?? 'sim'] ?? []) } : p.tipo === 'se' ? { ...p, sim: emNo(p.sim ?? []), nao: emNo(p.nao ?? []) } : p))
+  return emNo(sem)
+}
+
 export function ConstrutorAutomacao(props: { id: number; nome: string; status: string; gatilhos: Gatilho[]; passos: Passo[]; admin: boolean; resumo: ResumoAutomacao; automacoes: Item[] } & Opcoes) {
   const router = useRouter()
   const [nome, setNome] = useState(props.nome)
@@ -278,13 +308,15 @@ export function ConstrutorAutomacao(props: { id: number; nome: string; status: s
   const [pendente, iniciar] = useTransition()
   const [editando, setEditando] = useState<string | null>(null)
   const [removendo, setRemovendo] = useState(false)
+  const [arrastando, setArrastando] = useState<string | null>(null)
   // "Não salvo" = algo difere do que foi aberto ou do último salvamento.
   const base = useRef({ nome: props.nome, status: props.status, gatilhos: props.gatilhos, passos: props.passos })
   const [, redesenhar] = useState(0)
   const sujo = nome !== base.current.nome || status !== base.current.status || gatilhos !== base.current.gatilhos || passos !== base.current.passos
   useAvisoDeSaida(sujo)
   const todos = achatar(passos)
-  const ctx: Ctx = { tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) } }
+  const ctx: Ctx = { tags: props.tags, listas: props.listas, campos: props.campos, segmentos: props.segmentos, automacoes: props.automacoes, resumo: props.resumo, todos, editar: (id) => { setRemovendo(false); setEditando(id) }, arrastando, arrastar: setArrastando,
+    soltar: (pai, ramo, indice) => { const id = arrastando; setArrastando(null); if (id) setPassos((ps) => moverPasso(ps, id, pai, ramo, indice)) } }
   const itensDe = (t: Gatilho['tipo']) => (t === 'tag' ? props.tags : t === 'lista' ? props.listas : props.campos)
   const atual = editando && editando !== 'gatilhos' ? todos.find((p) => p.id === editando) : undefined
   const e = atual ? props.resumo.emails[atual.id] : undefined
