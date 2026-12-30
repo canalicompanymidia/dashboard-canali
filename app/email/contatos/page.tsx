@@ -48,6 +48,9 @@ export default async function ContatosPage({ searchParams }: { searchParams: Pro
         <a href={href(1).replace('/email/contatos', '/api/email/exportar')} className="flex h-8 items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
           Exportar
         </a>
+        <Link href="/email/contatos/importar" className="flex h-8 items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
+          Importar
+        </Link>
         <DialogoForm
           gatilho="Editar tudo"
           variante="outline"

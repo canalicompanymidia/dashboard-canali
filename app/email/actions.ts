@@ -284,3 +284,49 @@ export async function excluirSegmento(id: number): Promise<Resposta> {
   revalidatePath('/email/segmentos')
   return { ok: true }
 }
+
+/* ---------- importação por arquivo ---------- */
+
+export type LinhaImportada = { email: string; nome?: string; sobrenome?: string; telefone?: string; campos?: Record<string, string> }
+export type RelatorioImportacao = { linhas: number; repetidos: number; invalidos: number; bloqueados: number; novos: number; atualizados: number; ignorados: number }
+export type RespostaImportacao = { ok: true; relatorio: RelatorioImportacao } | { ok: false; erro: string }
+
+/** Nomes de tags viram ids; a tag que não existe é criada. */
+export async function prepararTags(nomes: string[]): Promise<{ ok: true; ids: number[] } | { ok: false; erro: string }> {
+  const s = await entrar()
+  if (s.erro !== undefined) return { ok: false, erro: s.erro }
+  const ids: number[] = []
+  for (const bruto of nomes.slice(0, 20)) {
+    const nome = limpo(bruto, 120)
+    if (!nome) continue
+    const { data: achada } = await s.db.from('em_tags').select('id').ilike('nome', nome.replace(/[%_\\]/g, '\\$&')).limit(1).maybeSingle()
+    if (achada) { ids.push(achada.id as number); continue }
+    const { data, error } = await s.db.from('em_tags').insert({ nome }).select('id').single()
+    if (error) return { ok: false, erro: `Não foi possível criar a tag "${nome}".` }
+    ids.push(data.id as number)
+  }
+  return { ok: true, ids }
+}
+
+export async function importarLote(opcoes: { listas: number[]; tags: number[]; atualizar: boolean }, linhas: LinhaImportada[]): Promise<RespostaImportacao> {
+  const s = await entrar()
+  if (s.erro !== undefined) return { ok: false, erro: s.erro }
+  if (!Array.isArray(linhas) || linhas.length > 500) return { ok: false, erro: 'Lote inválido.' }
+  const inteiros = (v: unknown) => (Array.isArray(v) ? v.filter((n) => Number.isInteger(n) && n > 0).slice(0, 50) : [])
+  const limpas = linhas.map((l) => ({
+    email: limpo(l.email, 254),
+    nome: limpo(l.nome, 120),
+    sobrenome: limpo(l.sobrenome, 120),
+    telefone: limpo(l.telefone, 40),
+    campos: Object.fromEntries(Object.entries(l.campos ?? {}).filter(([k, v]) => /^\d+$/.test(k) && limpo(v, 5000)).map(([k, v]) => [k, limpo(v, 5000)])),
+  }))
+  const { data, error } = await s.db.rpc('em_importar_arquivo', { p_linhas: limpas, p_listas: inteiros(opcoes.listas), p_tags: inteiros(opcoes.tags), p_atualizar: opcoes.atualizar === true })
+  if (error) return { ok: false, erro: 'Não foi possível importar este lote.' }
+  return { ok: true, relatorio: data as RelatorioImportacao }
+}
+
+export async function concluirImportacao(): Promise<void> {
+  revalidatePath('/email/contatos')
+  revalidatePath('/email/listas')
+  revalidatePath('/email/tags')
+}
