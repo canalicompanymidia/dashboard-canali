@@ -201,7 +201,17 @@ export async function rodarEnvio(db: SupabaseClient, prazoMs: number): Promise<{
       while (saldo > 0 && Date.now() - inicio < prazoMs) {
         const { data: fila } = await db.from('em_envios').select('id,email,em_contatos(nome,sobrenome,telefone,campos)')
           .eq('campanha_id', k.id).eq('status', 'fila').order('id').limit(Math.min(saldo, 100))
-        const linhas = (fila ?? []) as unknown as Fila[]
+        let linhas = (fila ?? []) as unknown as Fila[]
+        if (linhas.length) {
+          // Quem se descadastrou ou foi bloqueado depois que a fila foi montada não recebe.
+          const { data: fora } = await db.rpc('em_fila_descartar', { p_campanha: k.id, p_ids: linhas.map((l) => l.id) })
+          const descartados = new Set(((fora ?? []) as number[]).map(Number))
+          if (descartados.size) {
+            falhas += descartados.size
+            linhas = linhas.filter((l) => !descartados.has(l.id))
+            if (!linhas.length) continue
+          }
+        }
         if (!linhas.length) {
           await db.from('em_campanhas').update({ status: 'enviada', concluida_em: new Date().toISOString() }).eq('id', k.id).eq('status', 'enviando')
           break
