@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { safeCompare } from '@/lib/crypto'
 import { acConfigurada } from '@/lib/email/ac'
-import { rodarImportacao } from '@/lib/email/importar-ac'
+import { lerEstado, rodarEspelho, rodarImportacao } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -27,6 +27,14 @@ export async function GET(request: Request) {
   if (!db) return NextResponse.json({ ok: false, error: 'Banco não configurado.' }, { status: 500 })
   if (!acConfigurada()) return NextResponse.json({ ok: true, fase: 'sem-chave' })
 
-  const estado = await rodarImportacao(db, 45_000)
-  return NextResponse.json({ ok: !estado.erro, fase: estado.fase, contatos: estado.contatos, bloqueios: estado.bloqueios, erro: estado.erro })
+  // Com a carga dos bloqueios ainda rodando, o tempo é dividido com o espelho.
+  const inicio = Date.now()
+  const emCarga = ['meta', 'contatos'].includes((await lerEstado(db)).fase)
+  const antes = await rodarImportacao(db, emCarga ? 45_000 : 25_000)
+  const espelho = await rodarEspelho(db, Math.max(5_000, 45_000 - (Date.now() - inicio)))
+  const estado = antes
+  return NextResponse.json({
+    ok: !estado.erro && !espelho?.erro, fase: estado.fase, contatos: estado.contatos, bloqueios: estado.bloqueios, erro: estado.erro,
+    espelho: espelho ? { ultimo_em: espelho.ultimo_em, contatos: espelho.contatos, erro: espelho.erro } : null,
+  })
 }

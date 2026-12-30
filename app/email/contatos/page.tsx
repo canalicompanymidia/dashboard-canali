@@ -8,7 +8,7 @@ import { requireColaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
 import { POR_PAGINA, STATUS_LISTA, getCampos, getContatos, getListas, getNomesDeTags, getTotais } from '@/lib/email/dados'
 import { fDataHora } from '@/lib/email/formato'
-import { lerEstado } from '@/lib/email/importar-ac'
+import { lerEspelho, lerEstado } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
@@ -22,13 +22,14 @@ export default async function ContatosPage({ searchParams }: { searchParams: Pro
   const filtro = { q: sp.q?.trim() || undefined, lista: num(sp.lista), tag: num(sp.tag), status: num(sp.status), pagina: num(sp.p) ?? 1 }
   const db = getSupabaseAdminClient()
 
-  const [{ linhas, total }, totais, listas, tags, campos, estado] = await Promise.all([
+  const [{ linhas, total }, totais, listas, tags, campos, estado, espelho] = await Promise.all([
     getContatos(filtro),
     getTotais(),
     getListas(),
     getNomesDeTags(),
     getCampos(),
     db ? lerEstado(db) : null,
+    db ? lerEspelho(db) : null,
   ])
   const filtrando = Boolean(filtro.q || filtro.lista != null || filtro.tag != null || filtro.status != null)
   const href = (p: number) => {
@@ -89,6 +90,12 @@ export default async function ContatosPage({ searchParams }: { searchParams: Pro
 
       {estado ? (
         <Importacao fase={estado.fase} contatos={estado.contatos} bloqueios={estado.bloqueios} erro={estado.erro} admin={colab.papel === 'admin'} temChave={acConfigurada()} />
+      ) : null}
+
+      {espelho?.erro ? (
+        <p className="mb-3 text-sm text-destructive" role="alert">A sincronização com a ActiveCampaign falhou: {espelho.erro}</p>
+      ) : espelho?.ultimo_em ? (
+        <p className="mb-3 text-xs text-muted-foreground">Sincronizado com a ActiveCampaign em {fDataHora(espelho.ultimo_em)}.</p>
       ) : null}
 
       <form className="mb-3 flex flex-wrap gap-2" action="/email/contatos">

@@ -83,14 +83,19 @@ async function importarMeta(db: SupabaseClient) {
   }
 }
 
-/** Uma página de contatos ativos. Devolve o maior id lido (0 = acabou). */
-async function importarPaginaDeContatos(db: SupabaseClient, cursor: number, campoPorAc: Map<string, string>): Promise<{ ultimo: number; gravados: number }> {
+/**
+ * Uma página de contatos. Devolve o maior id lido (0 = acabou).
+ * Sem `alteradosDesde`: carga inicial, só ativos. Com: espelho, qualquer
+ * status, e o banco decide quem entra.
+ */
+async function importarPaginaDeContatos(db: SupabaseClient, cursor: number, campoPorAc: Map<string, string>, alteradosDesde?: string): Promise<{ ultimo: number; gravados: number }> {
+  const filtro: Record<string, string | number> = alteradosDesde ? { 'filters[updated_after]': alteradosDesde } : { status: 1 }
   const r = await acGet<{
     contacts?: AcContato[]
     contactTags?: { contact: string; tag: string }[]
     contactLists?: { contact: string; list: string; status: string; sdate?: string; udate?: string; sourceid?: string }[]
     fieldValues?: { contact: string; field: string; value?: string }[]
-  }>('contacts', { status: 1, limit: 100, 'orders[id]': 'ASC', id_greater: cursor, include: 'contactTags,contactLists,fieldValues' })
+  }>('contacts', { ...filtro, limit: 100, 'orders[id]': 'ASC', id_greater: cursor, include: 'contactTags,contactLists,fieldValues' })
 
   const contatos = r.contacts ?? []
   if (!contatos.length) return { ultimo: 0, gravados: 0 }
@@ -115,7 +120,7 @@ async function importarPaginaDeContatos(db: SupabaseClient, cursor: number, camp
     criado_em: dataAc(c.cdate), atualizado_em: dataAc(c.udate),
     campos: campos.get(c.id) ?? {}, tags: tags.get(c.id) ?? [], listas: listas.get(c.id) ?? [],
   }))
-  const { data, error } = await db.rpc('em_importar_contatos', { p_lote: lote })
+  const { data, error } = await db.rpc(alteradosDesde ? 'em_espelhar_contatos' : 'em_importar_contatos', { p_lote: lote })
   if (error) throw new Error('contatos: ' + error.message)
   return { ultimo: Math.max(...contatos.map((c) => Number(c.id))), gravados: Number(data ?? 0) }
 }
@@ -184,4 +189,71 @@ export async function rodarImportacao(db: SupabaseClient, prazoMs: number): Prom
   estado = { ...estado, rodando_desde: null }
   await gravarEstado(db, estado)
   return estado
+}
+
+/* ---------- espelho: o que mudou na ActiveCampaign desde a última passada ---------- */
+
+export type EstadoEspelho = {
+  desde: string | null
+  proximo_desde: string | null
+  cursor: number
+  contatos: number
+  meta_em: string | null
+  ultimo_em: string | null
+  erro: string | null
+  rodando_desde: string | null
+}
+const ESPELHO_INICIAL: EstadoEspelho = { desde: null, proximo_desde: null, cursor: 0, contatos: 0, meta_em: null, ultimo_em: null, erro: null, rodando_desde: null }
+
+export async function lerEspelho(db: SupabaseClient): Promise<EstadoEspelho> {
+  const { data } = await db.from('em_sync').select('valor').eq('chave', 'espelho_ac').maybeSingle()
+  return { ...ESPELHO_INICIAL, ...((data?.valor as Partial<EstadoEspelho>) ?? {}) }
+}
+const gravarEspelho = (db: SupabaseClient, e: EstadoEspelho) =>
+  db.from('em_sync').upsert({ chave: 'espelho_ac', valor: e, atualizado_em: new Date().toISOString() })
+
+/** Data com fuso explícito, como a API pede. */
+const comFuso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, '+00:00')
+
+/**
+ * Uma passada do espelho (ou parte dela, até `prazoMs`). Só roda depois
+ * que a carga dos contatos ativos terminou.
+ */
+export async function rodarEspelho(db: SupabaseClient, prazoMs: number): Promise<EstadoEspelho | null> {
+  const inicio = Date.now()
+  const carga = await lerEstado(db)
+  if (!['bloq2', 'bloq3', 'fim'].includes(carga.fase)) return null
+  let e = await lerEspelho(db)
+  if (e.rodando_desde && Date.now() - new Date(e.rodando_desde).getTime() < 70_000) return e
+  e = { ...e, rodando_desde: new Date().toISOString(), erro: null }
+  await gravarEspelho(db, e)
+
+  try {
+    // Primeira vez: tudo o que mudou desde um pouco antes do início da carga.
+    if (!e.desde) e.desde = comFuso(new Date(new Date(carga.iniciado_em ?? Date.now()).getTime() - 15 * 60_000))
+    // Listas, tags e campos novos: uma vez por hora.
+    if (!e.meta_em || Date.now() - new Date(e.meta_em).getTime() > 3_600_000) {
+      await importarMeta(db)
+      e.meta_em = new Date().toISOString()
+    }
+    const { data } = await db.from('em_campos').select('id, ac_id')
+    const campoPorAc = new Map((data ?? []).filter((c) => c.ac_id != null).map((c) => [String(c.ac_id), String(c.id)]))
+
+    // A próxima passada recomeça 2 minutos antes do início desta: nada escapa entre uma e outra.
+    if (e.cursor === 0) e.proximo_desde = comFuso(new Date(Date.now() - 2 * 60_000))
+    while (Date.now() - inicio < prazoMs) {
+      const p = await importarPaginaDeContatos(db, e.cursor, campoPorAc, e.desde ?? comFuso(new Date(0)))
+      if (!p.ultimo) {
+        e = { ...e, desde: e.proximo_desde ?? e.desde, cursor: 0, ultimo_em: new Date().toISOString() }
+        break
+      }
+      e = { ...e, cursor: p.ultimo, contatos: e.contatos + p.gravados }
+      await gravarEspelho(db, { ...e, rodando_desde: new Date().toISOString() })
+    }
+  } catch (err) {
+    e = { ...e, erro: err instanceof Error ? err.message.slice(0, 500) : 'erro desconhecido' }
+  }
+  e = { ...e, rodando_desde: null }
+  await gravarEspelho(db, e)
+  return e
 }
