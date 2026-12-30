@@ -1,10 +1,12 @@
 import Link from 'next/link'
 
+import { edicaoEmMassa, salvarContato } from '@/app/email/actions'
+import { DialogoForm } from '@/components/email/dialogo-form'
 import { Importacao } from '@/components/email/importacao'
 import { Cabecalho, Paginacao, Quadro, TD, TH, Vazio } from '@/components/email/tabela'
 import { requireColaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
-import { POR_PAGINA, STATUS_LISTA, getContatos, getListas, getNomesDeTags, getTotais } from '@/lib/email/dados'
+import { POR_PAGINA, STATUS_LISTA, getCampos, getContatos, getListas, getNomesDeTags, getTotais } from '@/lib/email/dados'
 import { fDataHora } from '@/lib/email/formato'
 import { lerEstado } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
@@ -20,11 +22,12 @@ export default async function ContatosPage({ searchParams }: { searchParams: Pro
   const filtro = { q: sp.q?.trim() || undefined, lista: num(sp.lista), tag: num(sp.tag), status: num(sp.status), pagina: num(sp.p) ?? 1 }
   const db = getSupabaseAdminClient()
 
-  const [{ linhas, total }, totais, listas, tags, estado] = await Promise.all([
+  const [{ linhas, total }, totais, listas, tags, campos, estado] = await Promise.all([
     getContatos(filtro),
     getTotais(),
     getListas(),
     getNomesDeTags(),
+    getCampos(),
     db ? lerEstado(db) : null,
   ])
   const filtrando = Boolean(filtro.q || filtro.lista != null || filtro.tag != null || filtro.status != null)
@@ -41,7 +44,45 @@ export default async function ContatosPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <Cabecalho titulo="Contatos" total={totais.contatos} />
+      <Cabecalho titulo="Contatos" total={totais.contatos}>
+        <a href={href(1).replace('/email/contatos', '/api/email/exportar')} className="flex h-8 items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
+          Exportar
+        </a>
+        <DialogoForm
+          gatilho="Editar tudo"
+          variante="outline"
+          titulo={`Edição em massa (${new Intl.NumberFormat('pt-BR').format(filtrando ? total : totais.contatos)} contatos)`}
+          salvar="Aplicar"
+          acao={edicaoEmMassa.bind(null, { q: filtro.q, lista: filtro.lista, tag: filtro.tag, status: filtro.status })}
+          campos={[
+            { nome: 'acao', rotulo: 'O que fazer', tipo: 'select', obrigatorio: true, opcoes: [
+              { valor: 'lista_add', rotulo: 'Inscrever-se em uma lista' },
+              { valor: 'lista_rem', rotulo: 'Cancelar inscrição de uma lista' },
+              { valor: 'tag_add', rotulo: 'Adicionar uma tag' },
+              { valor: 'tag_rem', rotulo: 'Remover uma tag' },
+              { valor: 'campo', rotulo: 'Atualize um campo' },
+            ], ajuda: filtrando ? 'Vale para todos os contatos do filtro atual, não só os desta página.' : 'Sem filtro, vale para TODOS os contatos.' },
+            { nome: 'lista', rotulo: 'Lista', tipo: 'select', quando: { de: 'acao', em: ['lista_add', 'lista_rem'] }, opcoes: listas.map((l) => ({ valor: String(l.id), rotulo: l.nome })) },
+            { nome: 'tag', rotulo: 'Tag', tipo: 'select', quando: { de: 'acao', em: ['tag_add', 'tag_rem'] }, opcoes: tags.map((t) => ({ valor: String(t.id), rotulo: t.nome })) },
+            { nome: 'campo', rotulo: 'Campo', tipo: 'select', quando: { de: 'acao', em: ['campo'] }, opcoes: campos.map((c) => ({ valor: String(c.id), rotulo: c.nome })) },
+            { nome: 'valor', rotulo: 'Novo valor', quando: { de: 'acao', em: ['campo'] }, ajuda: 'Em branco apaga o valor do campo.' },
+          ]}
+          sucesso="Pronto: {n} contatos alterados."
+        />
+        <DialogoForm
+          gatilho="Adicionar um contato"
+          titulo="Adicione um contato"
+          salvar="Adicionar contato"
+          acao={salvarContato.bind(null, null)}
+          irPara="/email/contatos/{id}"
+          campos={[
+            { nome: 'nome', rotulo: 'Nome' },
+            { nome: 'sobrenome', rotulo: 'Sobrenome' },
+            { nome: 'email', rotulo: 'Email', tipo: 'email', obrigatorio: true },
+            { nome: 'telefone', rotulo: 'Número de telefone', tipo: 'tel' },
+          ]}
+        />
+      </Cabecalho>
 
       {estado ? (
         <Importacao fase={estado.fase} contatos={estado.contatos} bloqueios={estado.bloqueios} erro={estado.erro} admin={colab.papel === 'admin'} temChave={acConfigurada()} />

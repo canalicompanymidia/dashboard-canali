@@ -1,8 +1,11 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { adicionarTagAoContato, definirInscricao, excluirContato, inscreverContato, removerTagDoContato, salvarContato } from '@/app/email/actions'
+import { BotaoAcao, DialogoForm, type CampoForm } from '@/components/email/dialogo-form'
 import { Quadro, TD, TH } from '@/components/email/tabela'
-import { STATUS_LISTA, getCampos, getContato } from '@/lib/email/dados'
+import { requireColaborador } from '@/lib/auth'
+import { STATUS_LISTA, getCampos, getContato, getListas, getNomesDeTags } from '@/lib/email/dados'
 import { fDataHora } from '@/lib/email/formato'
 
 export const dynamic = 'force-dynamic'
@@ -10,18 +13,42 @@ export const dynamic = 'force-dynamic'
 export default async function ContatoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^\d+$/.test(id)) notFound()
-  const [contato, campos] = await Promise.all([getContato(Number(id)), getCampos()])
+  const colab = await requireColaborador()
+  const [contato, campos, listas, todasTags] = await Promise.all([getContato(Number(id)), getCampos(), getListas(), getNomesDeTags()])
   if (!contato) notFound()
 
   const nome = [contato.nome, contato.sobrenome].filter(Boolean).join(' ') || '(sem nome)'
   const preenchidos = campos.filter((c) => contato.campos[String(c.id)])
+  const tipoForm: Record<string, CampoForm['tipo']> = { texto_longo: 'textarea', lista: 'select', unica: 'select', data: 'date' }
+  const camposForm: CampoForm[] = [
+    { nome: 'nome', rotulo: 'Nome', valor: contato.nome },
+    { nome: 'sobrenome', rotulo: 'Sobrenome', valor: contato.sobrenome },
+    { nome: 'email', rotulo: 'Email', tipo: 'email', obrigatorio: true, valor: contato.email },
+    { nome: 'telefone', rotulo: 'Telefone', tipo: 'tel', valor: contato.telefone },
+    ...campos.map((c): CampoForm => {
+      const valor = contato.campos[String(c.id)] ?? ''
+      const tipo = tipoForm[c.tipo]
+      // Valor antigo fora das opções atuais continua aparecendo na lista.
+      const opcoes = tipo === 'select' ? [...new Set([...c.opcoes, ...(valor ? [valor] : [])])].map((o) => ({ valor: o, rotulo: o })) : undefined
+      return { nome: `campo_${c.id}`, rotulo: c.nome, tipo, opcoes, valor }
+    }),
+  ]
+  const fora = listas.filter((l) => !contato.listas.some((x) => x.lista_id === l.id))
 
   return (
     <>
       <p className="mb-3 text-sm text-muted-foreground">
         <Link href="/email/contatos" className="hover:underline">Contatos</Link> / {nome}
       </p>
-      <h2 className="font-serif text-2xl font-normal">{nome}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-serif text-2xl font-normal">{nome}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {colab.papel === 'admin' ? (
+            <BotaoAcao acao={excluirContato.bind(null, contato.id)} confirmar="Excluir este contato?" irPara="/email/contatos" className="text-destructive">Excluir</BotaoAcao>
+          ) : null}
+          <DialogoForm gatilho="Editar" variante="outline" titulo="Editar contato" campos={camposForm} acao={salvarContato.bind(null, contato.id)} />
+        </div>
+      </div>
       <p className="mt-1 text-sm text-muted-foreground">
         {contato.email}{contato.telefone ? ` · ${contato.telefone}` : ''} · criado em {fDataHora(contato.criado_em)}
       </p>
@@ -49,13 +76,18 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
 
         <div className="space-y-5">
           <section>
-            <h3 className="rotulo mb-2">Tags ({contato.tags.length})</h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="rotulo">Tags ({contato.tags.length})</h3>
+              <DialogoForm gatilho="Adicionar tag" variante="outline" titulo="Adicionar uma tag" salvar="Adicionar" acao={adicionarTagAoContato.bind(null, contato.id)}
+                campos={[{ nome: 'tag', rotulo: 'Digite tag', obrigatorio: true, lista: todasTags.map((t) => t.nome), ajuda: 'Se a tag não existir, ela é criada.' }]} />
+            </div>
             <Quadro className="p-3">
               {contato.tags.length ? (
                 <ul className="flex flex-wrap gap-1.5">
                   {contato.tags.map((t) => (
-                    <li key={t.id}>
-                      <Link href={`/email/contatos?tag=${t.id}`} className="inline-block rounded-full border border-border px-2.5 py-0.5 text-xs hover:bg-accent">{t.nome}</Link>
+                    <li key={t.id} className="inline-flex items-center rounded-full border border-border pl-2.5 text-xs">
+                      <Link href={`/email/contatos?tag=${t.id}`} className="py-0.5 hover:underline">{t.nome}</Link>
+                      <BotaoAcao acao={removerTagDoContato.bind(null, contato.id, t.id)} rotulo={`Remover a tag ${t.nome}`} className="h-6 rounded-full px-2 text-muted-foreground">×</BotaoAcao>
                     </li>
                   ))}
                 </ul>
@@ -66,16 +98,23 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
           </section>
 
           <section>
-            <h3 className="rotulo mb-2">Listas ({contato.listas.length})</h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="rotulo">Listas ({contato.listas.length})</h3>
+              {fora.length ? (
+                <DialogoForm gatilho="Adicionar a uma lista" variante="outline" titulo="Adicionar a uma lista" salvar="Adicionar" acao={inscreverContato.bind(null, contato.id)}
+                  campos={[{ nome: 'lista', rotulo: 'Lista', tipo: 'select', obrigatorio: true, opcoes: fora.map((l) => ({ valor: String(l.id), rotulo: l.nome })) }]} />
+              ) : null}
+            </div>
             <Quadro>
               {contato.listas.length ? (
-                <table className="w-full min-w-[460px] text-sm">
+                <table className="w-full min-w-[560px] text-sm">
                   <thead>
                     <tr>
                       <th className={TH}>Lista</th>
                       <th className={TH}>Status</th>
                       <th className={TH}>Data de adição</th>
                       <th className={TH}>Origem</th>
+                      <th className={TH}><span className="sr-only">Ações</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -85,6 +124,13 @@ export default async function ContatoPage({ params }: { params: Promise<{ id: st
                         <td className={`${TD} whitespace-nowrap`}>{STATUS_LISTA[l.status] ?? '—'}</td>
                         <td className={`${TD} tabular whitespace-nowrap text-muted-foreground`}>{fDataHora(l.inscrito_em)}</td>
                         <td className={`${TD} text-muted-foreground`}>{l.origem || '—'}</td>
+                        <td className={`${TD} text-right whitespace-nowrap`}>
+                          {l.status === 1 || l.status === 0 ? (
+                            <BotaoAcao acao={definirInscricao.bind(null, contato.id, l.lista_id, 2)} confirmar="Cancelar a inscrição?">Cancelar inscrição</BotaoAcao>
+                          ) : (
+                            <BotaoAcao acao={definirInscricao.bind(null, contato.id, l.lista_id, 1)} confirmar="Inscrever de novo?">Inscrever</BotaoAcao>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

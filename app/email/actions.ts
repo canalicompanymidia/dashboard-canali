@@ -1,22 +1,235 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { getColaborador } from '@/lib/auth'
+import { getColaborador, type Colaborador } from '@/lib/auth'
 import { acConfigurada } from '@/lib/email/ac'
 import { ESTADO_INICIAL, gravarEstado, lerEstado } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
 
-/** Liga a carga da ActiveCampaign. O cron faz o trabalho, minuto a minuto. */
-export async function iniciarImportacao(): Promise<{ ok: boolean; erro?: string }> {
+export type Resposta = { ok: true; id?: number; n?: number } | { ok: false; erro: string }
+type Dados = Record<string, string>
+
+const TIPOS = ['texto', 'texto_longo', 'data', 'data_hora', 'lista', 'multipla', 'unica', 'caixa', 'oculto']
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const limpo = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/** Toda ação confere o colaborador de novo: o layout protege a tela, não a ação. */
+async function entrar(soAdmin = false): Promise<{ erro: string } | { erro?: undefined; db: SupabaseClient; colab: Colaborador }> {
   const colab = await getColaborador()
-  if (colab?.papel !== 'admin') return { ok: false, erro: 'Só administradores podem importar.' }
-  if (!acConfigurada()) return { ok: false, erro: 'A chave da ActiveCampaign ainda não está na Vercel.' }
+  if (!colab) return { erro: 'Sua sessão expirou. Entre de novo.' }
+  if (soAdmin && colab.papel !== 'admin') return { erro: 'Só administradores podem fazer isso.' }
   const db = getSupabaseAdminClient()
-  if (!db) return { ok: false, erro: 'Banco não configurado.' }
-  const atual = await lerEstado(db)
+  if (!db) return { erro: 'Banco não configurado.' }
+  return { db, colab }
+}
+const falha = (erro: string): Resposta => ({ ok: false, erro })
+
+/** Liga a carga da ActiveCampaign. O cron faz o trabalho, minuto a minuto. */
+export async function iniciarImportacao(): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  if (!acConfigurada()) return falha('A chave da ActiveCampaign ainda não está na Vercel.')
+  const atual = await lerEstado(s.db)
   if (atual.fase !== 'parado' && atual.fase !== 'fim') return { ok: true }
-  await gravarEstado(db, { ...ESTADO_INICIAL, fase: 'meta', iniciado_em: new Date().toISOString() })
+  await gravarEstado(s.db, { ...ESTADO_INICIAL, fase: 'meta', iniciado_em: new Date().toISOString() })
   revalidatePath('/email/contatos')
+  return { ok: true }
+}
+
+/* ---------- contatos ---------- */
+
+export async function salvarContato(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const email = limpo(d.email, 254).toLowerCase()
+  if (!EMAIL.test(email)) return falha('Informe um e-mail válido.')
+
+  const base = { email, nome: limpo(d.nome, 120), sobrenome: limpo(d.sobrenome, 120), telefone: limpo(d.telefone, 40), atualizado_em: new Date().toISOString() }
+  if (id == null) {
+    const { data, error } = await s.db.from('em_contatos').insert(base).select('id').single()
+    if (error) return falha(error.code === '23505' ? 'Já existe um contato com esse e-mail.' : 'Não foi possível salvar.')
+    revalidatePath('/email/contatos')
+    return { ok: true, id: data.id as number }
+  }
+
+  // Campos personalizados chegam como campo_<id>; vazio apaga o valor.
+  const { data: atual } = await s.db.from('em_contatos').select('campos').eq('id', id).maybeSingle()
+  if (!atual) return falha('Contato não encontrado.')
+  const campos: Record<string, string> = { ...((atual.campos as Record<string, string>) ?? {}) }
+  for (const [k, v] of Object.entries(d)) {
+    const m = /^campo_(\d+)$/.exec(k)
+    if (!m) continue
+    const valor = limpo(v, 5000)
+    if (valor) campos[m[1]] = valor
+    else delete campos[m[1]]
+  }
+  const { error } = await s.db.from('em_contatos').update({ ...base, campos }).eq('id', id)
+  if (error) return falha(error.code === '23505' ? 'Já existe um contato com esse e-mail.' : 'Não foi possível salvar.')
+  revalidatePath(`/email/contatos/${id}`)
+  return { ok: true, id }
+}
+
+export async function excluirContato(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_contatos').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/contatos')
+  return { ok: true }
+}
+
+/** Aplica uma tag pelo nome; cria a tag se ainda não existir. */
+export async function adicionarTagAoContato(contatoId: number, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.tag, 120)
+  if (!nome) return falha('Digite o nome da tag.')
+  let { data: tag } = await s.db.from('em_tags').select('id').ilike('nome', nome.replace(/[%_\\]/g, '\\$&')).maybeSingle()
+  if (!tag) {
+    const r = await s.db.from('em_tags').insert({ nome }).select('id').single()
+    if (r.error) return falha('Não foi possível criar a tag.')
+    tag = r.data
+  }
+  const { error } = await s.db.from('em_contato_tag').upsert({ contato_id: contatoId, tag_id: tag.id }, { ignoreDuplicates: true })
+  if (error) return falha('Não foi possível aplicar a tag.')
+  revalidatePath(`/email/contatos/${contatoId}`)
+  return { ok: true }
+}
+
+export async function removerTagDoContato(contatoId: number, tagId: number): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_contato_tag').delete().match({ contato_id: contatoId, tag_id: tagId })
+  if (error) return falha('Não foi possível remover a tag.')
+  revalidatePath(`/email/contatos/${contatoId}`)
+  return { ok: true }
+}
+
+/** status 1 inscreve (ou reinscreve, por decisão de quem está na tela); 2 cancela. */
+export async function definirInscricao(contatoId: number, listaId: number, status: 1 | 2): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const agora = new Date().toISOString()
+  const { error } =
+    status === 1
+      ? await s.db.from('em_contato_lista').upsert({ contato_id: contatoId, lista_id: listaId, status: 1, inscrito_em: agora, cancelado_em: null, origem: 'manual' })
+      : await s.db.from('em_contato_lista').update({ status: 2, cancelado_em: agora }).match({ contato_id: contatoId, lista_id: listaId })
+  if (error) return falha('Não foi possível atualizar a inscrição.')
+  revalidatePath(`/email/contatos/${contatoId}`)
+  return { ok: true }
+}
+
+export async function inscreverContato(contatoId: number, d: Dados): Promise<Resposta> {
+  const lista = Number(d.lista)
+  if (!Number.isInteger(lista) || lista <= 0) return falha('Escolha uma lista.')
+  return definirInscricao(contatoId, lista, 1)
+}
+
+export type FiltroMassa = { q?: string; lista?: number; tag?: number; status?: number }
+export async function edicaoEmMassa(filtro: FiltroMassa, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const acao = d.acao
+  const alvo = Number(acao === 'campo' ? d.campo : acao?.startsWith('tag') ? d.tag : d.lista)
+  if (!['tag_add', 'tag_rem', 'lista_add', 'lista_rem', 'campo'].includes(acao)) return falha('Escolha uma ação.')
+  if (!Number.isInteger(alvo) || alvo <= 0) return falha('Escolha a tag, a lista ou o campo.')
+  const { data, error } = await s.db.rpc('em_edicao_em_massa', {
+    p_q: (filtro.q ?? '').replace(/[%_\\]/g, ' ').trim() || null,
+    p_lista: filtro.lista ?? null, p_tag: filtro.tag ?? null, p_status: filtro.status ?? null,
+    p_acao: acao, p_alvo: alvo, p_valor: acao === 'campo' ? limpo(d.valor, 5000) : null,
+  })
+  if (error) return falha('Não foi possível aplicar a edição em massa.')
+  revalidatePath('/email/contatos')
+  return { ok: true, n: Number(data ?? 0) }
+}
+
+/* ---------- tags ---------- */
+
+export async function salvarTag(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const linha = { nome: limpo(d.nome, 120), descricao: limpo(d.descricao, 500) }
+  if (!linha.nome) return falha('Dê um nome à tag.')
+  const { error } = id == null ? await s.db.from('em_tags').insert(linha) : await s.db.from('em_tags').update(linha).eq('id', id)
+  if (error) return falha(error.code === '23505' ? 'Já existe uma tag com esse nome.' : 'Não foi possível salvar.')
+  revalidatePath('/email/tags')
+  return { ok: true }
+}
+
+export async function excluirTag(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_tags').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/tags')
+  return { ok: true }
+}
+
+/* ---------- listas ---------- */
+
+export async function salvarLista(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const linha = { nome: limpo(d.nome, 160), descricao: limpo(d.descricao, 500), url: limpo(d.url, 300), lembrete: limpo(d.lembrete, 1000) }
+  if (!linha.nome) return falha('Dê um nome à lista.')
+  const { error } = id == null ? await s.db.from('em_listas').insert(linha) : await s.db.from('em_listas').update(linha).eq('id', id)
+  if (error) return falha('Não foi possível salvar.')
+  revalidatePath('/email/listas')
+  return { ok: true }
+}
+
+export async function excluirLista(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_listas').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/listas')
+  return { ok: true }
+}
+
+/* ---------- campos ---------- */
+
+/** "Faixa de renda" → FAIXA_DE_RENDA, como a variável da ActiveCampaign. */
+function variavelDe(nome: string): string {
+  return nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'CAMPO'
+}
+
+export async function salvarCampo(id: number | null, d: Dados): Promise<Resposta> {
+  const s = await entrar()
+  if (s.erro !== undefined) return falha(s.erro)
+  const nome = limpo(d.nome, 300)
+  if (!nome) return falha('Dê um nome ao campo.')
+  if (!TIPOS.includes(d.tipo)) return falha('Escolha o tipo do campo.')
+  const opcoes = ['lista', 'multipla', 'unica', 'caixa'].includes(d.tipo)
+    ? limpo(d.opcoes, 5000).split('\n').map((o) => o.trim()).filter(Boolean)
+    : []
+
+  if (id != null) {
+    // A variável não muda ao editar: e-mails já escritos dependem dela.
+    const { error } = await s.db.from('em_campos').update({ nome, tipo: d.tipo, opcoes }).eq('id', id)
+    if (error) return falha('Não foi possível salvar.')
+  } else {
+    const base = variavelDe(nome)
+    let variavel = base
+    for (let i = 2; i < 50; i++) {
+      const { data } = await s.db.from('em_campos').select('id').eq('variavel', variavel).maybeSingle()
+      if (!data) break
+      variavel = `${base}_${i}`
+    }
+    const { error } = await s.db.from('em_campos').insert({ nome, tipo: d.tipo, opcoes, variavel, ordem: 9999 })
+    if (error) return falha('Não foi possível salvar.')
+  }
+  revalidatePath('/email/campos')
+  return { ok: true }
+}
+
+export async function excluirCampo(id: number): Promise<Resposta> {
+  const s = await entrar(true)
+  if (s.erro !== undefined) return falha(s.erro)
+  const { error } = await s.db.from('em_campos').delete().eq('id', id)
+  if (error) return falha('Não foi possível excluir.')
+  revalidatePath('/email/campos')
   return { ok: true }
 }
