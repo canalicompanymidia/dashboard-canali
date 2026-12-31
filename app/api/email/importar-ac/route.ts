@@ -4,6 +4,7 @@ import { safeCompare } from '@/lib/crypto'
 import { acConfigurada } from '@/lib/email/ac'
 import { capturarAutomacoes } from '@/lib/email/capturar-ac'
 import { converterAutomacoes } from '@/lib/email/converter-ac'
+import { importarAberturas } from '@/lib/email/aberturas-ac'
 import { copiarImagens } from '@/lib/email/imagens-ac'
 import { lerEstado, rodarEspelho, rodarImportacao } from '@/lib/email/importar-ac'
 import { getSupabaseAdminClient } from '@/lib/supabase/server'
@@ -36,6 +37,8 @@ export async function GET(request: Request) {
   const antes = await rodarImportacao(db, emCarga ? 45_000 : 35_000)
   const espelho = await rodarEspelho(db, emCarga ? 5_000 : 8_000)
   const estado = antes
+  // Quem abriu há pouco na ActiveCampaign (base do aquecimento do domínio).
+  if (!emCarga) await importarAberturas(db, 7_000)
   // Com o tempo que sobrar: cópia da estrutura das automações (para o conversor).
   const sobra = 50_000 - (Date.now() - inicio)
   if (!emCarga && sobra > 6_000) {
