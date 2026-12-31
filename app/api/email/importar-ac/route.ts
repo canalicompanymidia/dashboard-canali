@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   const espelho = await rodarEspelho(db, emCarga ? 5_000 : 8_000)
   const estado = antes
   // Quem abriu há pouco na ActiveCampaign (base do aquecimento do domínio).
-  if (!emCarga) await importarAberturas(db, 7_000)
+  if (!emCarga) await importarAberturas(db, 12_000)
   // Com o tempo que sobrar: cópia da estrutura das automações (para o conversor).
   const sobra = 50_000 - (Date.now() - inicio)
   if (!emCarga && sobra > 6_000) {
