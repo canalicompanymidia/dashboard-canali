@@ -11,7 +11,7 @@ import { acGet, dataAc } from '@/lib/email/ac'
  */
 const DIAS = 90
 type Campanha = { id: string; ldate?: string; sdate?: string; uniqueopens?: string }
-type Abertura = { subscriberid?: string; contact?: string; tstamp?: string; lastOpenDate?: string }
+type Abertura = { subscriberid?: string; contact?: string; tstamp?: string; tstamp_iso?: string; lastOpenDate?: string }
 type Estado = { campanhas: string[]; i: number; offset: number; lidas: number; atualizados: number; terminou_em: string | null; erro: string | null; amostra?: string }
 const NOVO: Estado = { campanhas: [], i: 0, offset: 0, lidas: 0, atualizados: 0, terminou_em: null, erro: null }
 
@@ -26,7 +26,7 @@ async function abertasV1(campanha: string, pagina: number): Promise<Abertura[]> 
     const r = (await res.json()) as Record<string, unknown>
     const linhas = Object.entries(r).filter(([k, v]) => /^\d+$/.test(k) && v && typeof v === 'object').map(([, v]) => v as Abertura)
     // result_code 0 com mensagem = sem resultados nesta página (fim) ou erro de verdade.
-    if (!linhas.length && Number(r.result_code) === 0 && !/nothing|no result|not found/i.test(String(r.result_message ?? ''))) throw new Error(`Relatório de aberturas: ${String(r.result_message ?? 'resposta inesperada').slice(0, 150)}`)
+    if (!linhas.length && Number(r.result_code) === 0 && !/nothing|no result|not found|resultado|nenhum/i.test(String(r.result_message ?? ''))) throw new Error(`Relatório de aberturas: ${String(r.result_message ?? 'resposta inesperada').slice(0, 150)}`)
     return linhas
   }
 }
@@ -67,7 +67,7 @@ export async function importarAberturas(db: SupabaseClient, prazoMs: number): Pr
       for (const pagina of paginas) {
         if (!pagina.length) { acabou = true; break }
         if (!e.amostra) e.amostra = Object.keys(pagina[0]).join(',').slice(0, 300)
-        const linhas = pagina.map((a) => ({ ac: String(a.subscriberid ?? a.contact ?? ''), quando: quandoV1(a.tstamp ?? a.lastOpenDate) })).filter((l) => l.quando && new Date(l.quando).getTime() > corte)
+        const linhas = pagina.map((a) => ({ ac: String(a.subscriberid ?? a.contact ?? ''), quando: quandoV1(a.tstamp_iso ?? a.tstamp ?? a.lastOpenDate) })).filter((l) => l.quando && new Date(l.quando).getTime() > corte)
         if (linhas.length) {
           const { data, error } = await db.rpc('em_ac_aberturas', { p: linhas })
           if (error) throw new Error(error.message)
