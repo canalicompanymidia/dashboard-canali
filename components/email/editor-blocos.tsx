@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { PADRAO_DE_VARIAVEL, VARIAVEIS_BASE, variaveisDesconhecidas, variaveisValidas } from '@/lib/email/variaveis'
 import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react'
 
 import { pedirUploadDeImagem } from '@/app/email/actions'
@@ -22,37 +24,130 @@ function Alinhar({ valor, aoMudar }: { valor: Alinhamento; aoMudar: (a: Alinhame
   )
 }
 
+/* ---------- etiquetas (%NOME%) em destaque ---------- */
+
+/** Texto digitado até o cursor, em caracteres: sobrevive à troca dos nós. */
+function posicaoDoCursor(el: HTMLElement): number | null {
+  const s = window.getSelection()
+  if (!s || !s.rangeCount || !s.focusNode || !el.contains(s.focusNode)) return null
+  const r = document.createRange()
+  r.selectNodeContents(el)
+  r.setEnd(s.focusNode, s.focusOffset)
+  return r.toString().length
+}
+function porCursor(el: HTMLElement, pos: number) {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let resto = pos
+  let ultimo: Text | null = null
+  while (w.nextNode()) {
+    const t = w.currentNode as Text
+    if (resto <= t.data.length) { window.getSelection()?.collapse(t, resto); return }
+    resto -= t.data.length
+    ultimo = t
+  }
+  if (ultimo) window.getSelection()?.collapse(ultimo, ultimo.data.length)
+}
+const textos = (el: HTMLElement) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const n: Text[] = []; while (w.nextNode()) n.push(w.currentNode as Text); return n }
+const marca = (nome: string, validas: Set<string> | null) => (!validas || validas.has(nome.toUpperCase()) ? 'ok' : 'erro')
+
+/** O destaque está em dia? (toda etiqueta marcada, nenhuma marca sobrando) */
+function destaqueEmDia(el: HTMLElement, validas: Set<string> | null): boolean {
+  for (const c of el.querySelectorAll<HTMLElement>('[data-var]')) {
+    const m = new RegExp(`^${PADRAO_DE_VARIAVEL.source}$`).exec(c.textContent ?? '')
+    if (!m || c.dataset.var !== marca(m[1], validas)) return false
+  }
+  return !textos(el).some((t) => !t.parentElement?.closest('[data-var]') && new RegExp(PADRAO_DE_VARIAVEL.source).test(t.data))
+}
+/** Refaz o destaque: cada %NOME% vira uma marca colorida (vermelha se o envio não conhece). */
+function destacar(el: HTMLElement, validas: Set<string> | null) {
+  el.querySelectorAll('[data-var]').forEach((c) => c.replaceWith(document.createTextNode(c.textContent ?? '')))
+  el.normalize()
+  for (const no of textos(el)) {
+    const achados = [...no.data.matchAll(new RegExp(PADRAO_DE_VARIAVEL.source, 'g'))]
+    if (!achados.length) continue
+    const partes = document.createDocumentFragment()
+    let i = 0
+    for (const m of achados) {
+      partes.append(no.data.slice(i, m.index))
+      const c = document.createElement('span')
+      c.dataset.var = marca(m[1], validas)
+      if (c.dataset.var === 'erro') c.title = 'Variável desconhecida: confira a digitação'
+      c.textContent = m[0]
+      partes.append(c)
+      i = (m.index ?? 0) + m[0].length
+    }
+    partes.append(no.data.slice(i))
+    no.replaceWith(partes)
+  }
+}
+/** O HTML que vai para o e-mail: sem as marcas de destaque. */
+function semDestaque(el: HTMLElement): string {
+  if (!el.querySelector('[data-var]')) return el.innerHTML
+  const copia = el.cloneNode(true) as HTMLElement
+  copia.querySelectorAll('[data-var]').forEach((c) => c.replaceWith(document.createTextNode(c.textContent ?? '')))
+  copia.normalize()
+  return copia.innerHTML
+}
+
+/** Aviso de etiqueta desconhecida, para campos de uma linha (assunto). */
+export function AvisoDeVariaveis({ texto, variaveis }: { texto: string; variaveis?: string[] }) {
+  const erradas = variaveis ? variaveisDesconhecidas(texto, variaveisValidas(variaveis)) : []
+  return erradas.length ? <p className="mt-1 text-xs text-destructive" role="alert">Variável desconhecida: {erradas.join(', ')}. Confira a digitação.</p> : null
+}
+
 /** Texto com negrito, itálico, link e lista. O conteúdo vive no próprio elemento. */
-function Texto({ html, aoMudar }: { html: string; aoMudar: (html: string) => void }) {
+function Texto({ html, aoMudar, variaveis }: { html: string; aoMudar: (html: string) => void; variaveis?: string[] }) {
   const ref = useRef<HTMLDivElement>(null)
+  // Sem a lista de campos, não dá para dizer o que é desconhecido: só destaca.
+  const validas = useMemo(() => (variaveis ? variaveisValidas(variaveis) : null), [variaveis])
   // Só escreve no elemento quando o valor veio de fora (duplicar, mover): escrever a cada tecla move o cursor.
   useEffect(() => {
-    if (ref.current && ref.current.innerHTML !== html) ref.current.innerHTML = html
-  }, [html])
+    const el = ref.current
+    if (!el) return
+    if (semDestaque(el) !== html) el.innerHTML = html
+    if (!destaqueEmDia(el, validas)) destacar(el, validas)
+  }, [html, validas])
   const [link, setLink] = useState<string | null>(null)
   const selecao = useRef<Range | null>(null)
+  const guardarSelecao = () => { const sel = window.getSelection(); selecao.current = sel && sel.rangeCount && ref.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null }
+  const voltarSelecao = () => { const sel = window.getSelection(); ref.current?.focus(); if (selecao.current && sel) { sel.removeAllRanges(); sel.addRange(selecao.current) } }
+  const mudou = () => {
+    const el = ref.current
+    if (!el) return
+    if (!destaqueEmDia(el, validas)) {
+      const pos = posicaoDoCursor(el)
+      destacar(el, validas)
+      if (pos != null) porCursor(el, pos)
+    }
+    aoMudar(semDestaque(el))
+  }
   const aplicarLink = () => {
     const u = (link ?? '').trim()
     setLink(null)
     if (!/^(https?:\/\/|mailto:|%)/i.test(u)) return
-    const sel = window.getSelection()
-    if (selecao.current && sel) { sel.removeAllRanges(); sel.addRange(selecao.current) }
+    voltarSelecao()
     cmd('createLink', u)
   }
   const cmd = (nome: string, valor?: string) => {
     ref.current?.focus()
     document.execCommand(nome, false, valor)
-    if (ref.current) aoMudar(ref.current.innerHTML)
+    mudou()
   }
+  const erradas = validas ? variaveisDesconhecidas(html, validas) : []
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap gap-1">
         <button type="button" className={`${mini} font-bold`} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('bold')}>N</button>
         <button type="button" className={`${mini} italic`} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('italic')}>I</button>
         <button type="button" className={`${mini} underline`} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('underline')}>S</button>
-        <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => { const sel = window.getSelection(); selecao.current = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null; setLink('https://') }}>Link</button>
+        <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => { guardarSelecao(); setLink('https://') }}>Link</button>
         <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('insertUnorderedList')}>Lista</button>
         <button type="button" className={mini} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('removeFormat')}>Limpar</button>
+        <select aria-label="Inserir variável" value="" onMouseDown={guardarSelecao} onChange={(e) => { voltarSelecao(); cmd('insertText', `%${e.target.value}%`) }} className={`${mini} max-w-40`}>
+          <option value="">Inserir variável</option>
+          {VARIAVEIS_BASE.map(([v, rotulo]) => <option key={v} value={v}>{rotulo}</option>)}
+          {(variaveis ?? []).map((v) => <option key={v} value={v.toUpperCase()}>{v}</option>)}
+        </select>
       </div>
       {link != null ? (
         <div className="flex gap-1.5">
@@ -62,9 +157,10 @@ function Texto({ html, aoMudar }: { html: string; aoMudar: (html: string) => voi
         </div>
       ) : null}
       <div ref={ref} contentEditable suppressContentEditableWarning role="textbox" aria-multiline aria-label="Texto do bloco"
-        onInput={(e) => aoMudar(e.currentTarget.innerHTML)}
+        onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) mudou() }}
         onPaste={(e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')) }}
         className="min-h-24 rounded-md border border-input bg-background p-2.5 text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring [&_a]:underline [&_ul]:list-disc [&_ul]:pl-5" />
+      {erradas.length ? <p className="text-xs text-destructive" role="alert">Variável desconhecida: {erradas.join(', ')}. Confira a digitação.</p> : null}
     </div>
   )
 }
@@ -101,7 +197,7 @@ function Imagem({ b, mudar }: { b: Extract<Bloco, { tipo: 'imagem' }>; mudar: (p
   )
 }
 
-export function EditorBlocos({ blocos, aoMudar }: { blocos: Bloco[]; aoMudar: (b: Bloco[]) => void }) {
+export function EditorBlocos({ blocos, aoMudar, variaveis }: { blocos: Bloco[]; aoMudar: (b: Bloco[]) => void; variaveis?: string[] }) {
   const trocar = (i: number, parte: Partial<Bloco>) => aoMudar(blocos.map((b, j) => (j === i ? ({ ...b, ...parte } as Bloco) : b)))
   const mover = (i: number, d: -1 | 1) => { const n = [...blocos]; [n[i], n[i + d]] = [n[i + d], n[i]]; aoMudar(n) }
   const [inserirEm, setInserirEm] = useState<number | null>(null)
@@ -122,7 +218,7 @@ export function EditorBlocos({ blocos, aoMudar }: { blocos: Bloco[]; aoMudar: (b
           </div>
           {b.tipo === 'texto' ? (
             <div className="space-y-2">
-              <Texto html={b.html} aoMudar={(html) => trocar(i, { html })} />
+              <Texto html={b.html} aoMudar={(html) => trocar(i, { html })} variaveis={variaveis} />
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Alinhar valor={b.alinhamento} aoMudar={(alinhamento) => trocar(i, { alinhamento })} />
                 <label className="flex items-center gap-1.5">Tamanho <input type="number" min={12} max={40} value={b.tamanho} onChange={(e) => trocar(i, { tamanho: Number(e.target.value) || 16 })} className={`${entrada} w-16`} /></label>

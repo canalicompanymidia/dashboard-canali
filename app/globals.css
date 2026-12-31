@@ -416,3 +416,8 @@
     min-width: 44px;
   }
 }
+
+/* Etiquetas de personalização (%NOME%) em destaque no editor de texto. */
+.em-modulo [data-var] { border-radius: 4px; padding: 1px 4px; font-weight: 600; white-space: nowrap; }
+.em-modulo [data-var="ok"] { background: color-mix(in oklab, var(--primary) 16%, transparent); }
+.em-modulo [data-var="erro"] { background: color-mix(in oklab, var(--destructive) 16%, transparent); color: var(--destructive); text-decoration: underline wavy; }

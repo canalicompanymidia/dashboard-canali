@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 
 import { contarDestinatarios, enviarCampanha, enviarTeste, salvarCampanha, type DadosCampanha } from '@/app/email/actions'
 import { SeletorTags } from '@/components/email/construtor-segmento'
-import { EditorBlocos } from '@/components/email/editor-blocos'
+import { AvisoDeVariaveis, EditorBlocos } from '@/components/email/editor-blocos'
 import { useAvisoDeSaida } from '@/components/email/escolha'
 import { Modelos, type ModeloItem } from '@/components/email/modelos'
 import { Button } from '@/components/ui/button'
@@ -95,7 +95,7 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
       </ul>
       <Secao titulo="E-mail">
         <Campo rotulo="Nome da campanha" ajuda="Só a equipe vê."><input value={d.nome} onChange={(e) => mudar({ nome: e.target.value })} className={entrada} /></Campo>
-        <Campo rotulo="Linha de assunto"><input value={d.assunto} onChange={(e) => mudar({ assunto: e.target.value })} className={entrada} /></Campo>
+        <Campo rotulo="Linha de assunto"><input value={d.assunto} onChange={(e) => mudar({ assunto: e.target.value })} className={entrada} /><AvisoDeVariaveis texto={d.assunto} variaveis={props.variaveis} /></Campo>
         <Campo rotulo="Pré-cabeçalho" ajuda="Texto que aparece ao lado do assunto na caixa de entrada."><input value={d.pre_cabecalho} onChange={(e) => mudar({ pre_cabecalho: e.target.value })} className={entrada} /></Campo>
         <div className="grid gap-3 sm:grid-cols-3">
           <Campo rotulo="Nome do remetente"><input value={d.remetente_nome} onChange={(e) => mudar({ remetente_nome: e.target.value })} className={entrada} /></Campo>
@@ -140,7 +140,7 @@ export function EditorCampanha(props: { id: number; inicial: DadosCampanha; agen
               ) : null}
             </div>
             {blocos ? (
-              <EditorBlocos blocos={blocos} aoMudar={mudarBlocos} />
+              <EditorBlocos blocos={blocos} aoMudar={mudarBlocos} variaveis={props.variaveis} />
             ) : (
               <textarea value={d.html} onChange={(e) => mudar({ html: e.target.value })} spellCheck={false} aria-label="HTML do e-mail" placeholder="Cole aqui o HTML do e-mail" className="h-96 w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring" />
             )}

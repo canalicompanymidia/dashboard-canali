@@ -58,8 +58,9 @@ export function DialogoForm(props: {
     iniciar(async () => {
       const r = await props.acao(dados)
       if (!r.ok) return setErro(r.erro)
+      // Atualiza também a lista que ficou para trás: ao voltar, o item novo já está lá.
       if (props.irPara && r.id != null) router.push(props.irPara.replace('{id}', String(r.id)))
-      else router.refresh()
+      router.refresh()
       if (props.sucesso) return setAviso(props.sucesso.replace('{n}', new Intl.NumberFormat('pt-BR').format(r.n ?? 0)).replace('{texto}', r.texto ?? ''))
       setAberto(false)
       setValores({})

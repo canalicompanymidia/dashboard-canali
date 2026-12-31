@@ -48,7 +48,7 @@ export default async function AutomacaoPage({ params }: { params: Promise<{ id: 
       <ConstrutorAutomacao
         key={a.atualizado_em}
         id={id} nome={a.nome} status={a.status} gatilhos={(a.gatilhos ?? []) as Gatilho[]} passos={passos}
-        admin={colab.papel === 'admin'} resumo={a.resumo} emails={emails} modelos={modelos} formularios={(formularios ?? []) as { id: number; nome: string }[]}
+        admin={colab.papel === 'admin'} resumo={a.resumo} emails={emails} modelos={modelos} variaveis={campos.map((c) => c.variavel)} formularios={(formularios ?? []) as { id: number; nome: string }[]}
         tags={tags} listas={listas.map((l) => ({ id: l.id, nome: l.nome }))}
         campos={campos.map((c) => ({ id: c.id, nome: c.nome, opcoes: c.opcoes ?? [] }))}
         segmentos={segmentos.map((s) => ({ id: s.id, nome: s.nome }))}

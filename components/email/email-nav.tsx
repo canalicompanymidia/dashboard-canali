@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { useEffect } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
 
 import { cn } from '@/lib/utils'
 
@@ -14,6 +15,13 @@ const GRUPOS: { titulo?: string; itens: { href: string; rotulo: string }[] }[] =
 
 export function EmailNav() {
   const caminho = usePathname()
+  // Voltar/avançar do navegador mostra a página guardada: busca os dados de novo.
+  const router = useRouter()
+  useEffect(() => {
+    const atualizar = () => router.refresh()
+    window.addEventListener('popstate', atualizar)
+    return () => window.removeEventListener('popstate', atualizar)
+  }, [router])
   return (
     <nav aria-label="E-mail" className="flex gap-1 overflow-x-auto pb-1 md:block md:space-y-4 md:overflow-visible md:pb-0">
       {GRUPOS.map((g, i) => (

@@ -84,7 +84,9 @@ function paraTexto(html: string): string {
 export function montar(m: Mensagem, d: Destinatario, campos: CampoVar[], envioId: number | null, nomeDaLista = '') {
   const base = urlBase()
   const token = envioId != null ? tokenDoEnvio(envioId) : null
-  const sair = token ? `${base}/e/d/${token}` : '#'
+  // No teste não há envio a cancelar: o link vira um e-mail ao remetente, em vez de um link morto
+  // (link morto e falta do cabeçalho de descadastro pesam nos filtros de spam).
+  const sair = token ? `${base}/e/d/${token}` : `mailto:${m.remetente_email}?subject=Cancelar%20inscri%C3%A7%C3%A3o`
   const extras = { UNSUBSCRIBELINK: sair, UPDATELINK: sair, LISTNAME: esc(nomeDaLista) }
 
   let html = m.html
@@ -115,7 +117,7 @@ export function montar(m: Mensagem, d: Destinatario, campos: CampoVar[], envioId
     html,
     text: paraTexto(html),
     ...(m.responder_para ? { reply_to: m.responder_para } : {}),
-    ...(token ? { headers: { 'List-Unsubscribe': `<${sair}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+    headers: token ? { 'List-Unsubscribe': `<${sair}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : { 'List-Unsubscribe': `<${sair}>` },
   }
 }
 
